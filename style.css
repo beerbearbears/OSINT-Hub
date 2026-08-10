@@ -2082,3 +2082,140 @@ body.light .dt-fmt-btn.active { background: rgba(14,165,233,0.1); }
 .dt-cat-download { background:rgba(251,146,60,0.15); color:#fb923c; }
 .dt-event.dt-chain-download { border-left-color: #f59e0b !important; }
 .dt-event.dt-chain-execute  { border-left-color: #ef4444 !important; }
+
+/* ══ Alert Triage + SOC Query Library ════════════════════════════════════ */
+.triage-filter-btn,.soc-qry-btn,.soc-qry-cat {
+  background:var(--bg2);border:1px solid var(--border);color:var(--muted);
+  font-size:10.5px;font-weight:700;padding:4px 12px;border-radius:6px;cursor:pointer;
+  transition:background .12s,color .12s;
+}
+.triage-filter-btn.active,.soc-qry-btn.active,.soc-qry-cat.active {
+  background:rgba(56,189,248,0.12);color:#38bdf8;border-color:rgba(56,189,248,0.3);
+}
+.triage-filter-btn:hover,.soc-qry-btn:hover,.soc-qry-cat:hover {
+  background:rgba(56,189,248,0.07);color:var(--text);
+}
+.triage-card {
+  background:var(--bg);border:1px solid var(--border);border-radius:8px;overflow:hidden;
+}
+.triage-card-head {
+  display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer;
+}
+.triage-badge {
+  font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;
+  padding:2px 7px;border-radius:8px;flex-shrink:0;align-self:center;
+}
+.triage-card-title { font-size:12px;font-weight:800;color:var(--text);flex:1; }
+.triage-card-body  { padding:0 12px 10px;display:none; }
+.triage-card.open .triage-card-body { display:block; }
+.triage-indicator {
+  display:flex;gap:8px;align-items:flex-start;padding:4px 0;font-size:11.5px;
+  color:var(--text);border-bottom:1px solid rgba(255,255,255,0.04);line-height:1.6;
+}
+.triage-indicator:last-child { border-bottom:none; }
+.triage-indicator .ti-sev {
+  font-size:9px;font-weight:800;text-transform:uppercase;padding:1px 6px;
+  border-radius:8px;flex-shrink:0;align-self:flex-start;margin-top:2px;
+}
+.soc-query-card {
+  background:var(--bg);border:1px solid var(--border);border-radius:8px;overflow:hidden;
+}
+.soc-query-head {
+  display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border);
+  background:rgba(0,0,0,0.1);
+}
+.soc-query-title { font-size:11.5px;font-weight:800;color:var(--text);flex:1; }
+.soc-query-mitre { font-size:9.5px;color:#38bdf8;font-weight:700; }
+.soc-query-body  { padding:8px 12px; }
+.soc-query-desc  { font-size:11px;color:var(--muted);margin-bottom:6px;line-height:1.5; }
+.soc-query-code  {
+  background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:6px;
+  padding:8px 10px;font-family:monospace;font-size:11px;color:#93c5fd;
+  white-space:pre-wrap;word-break:break-all;position:relative;
+}
+.soc-copy-btn {
+  position:absolute;top:5px;right:6px;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.2);
+  color:#38bdf8;font-size:9.5px;font-weight:700;padding:2px 8px;border-radius:5px;cursor:pointer;
+}
+.soc-copy-btn:hover { background:rgba(56,189,248,0.2); }
+
+/* ══ OSINT Guide + Playbook tabs ══════════════════════════════════════════ */
+.osint-tab-btn, .pb-tab-btn {
+  background:var(--bg2); border:1px solid var(--border); color:var(--muted);
+  font-size:10.5px; font-weight:700; padding:4px 12px; border-radius:6px;
+  cursor:pointer; transition:background .12s,color .12s;
+}
+.osint-tab-btn.active, .pb-tab-btn.active {
+  background:rgba(56,189,248,0.12); color:#38bdf8; border-color:rgba(56,189,248,0.3);
+}
+.osint-tab-btn:hover, .pb-tab-btn:hover {
+  background:rgba(56,189,248,0.07); color:var(--text);
+}
+/* Guide content blocks */
+.guide-section  { display:flex; flex-direction:column; gap:10px; }
+.guide-block    { background:var(--bg); border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+.guide-block-head {
+  padding:9px 14px; background:rgba(0,0,0,0.12); border-bottom:1px solid var(--border);
+  font-size:12px; font-weight:800; color:var(--text); display:flex; align-items:center; gap:8px;
+  cursor:pointer;
+}
+.guide-block-body { padding:10px 14px; display:none; }
+.guide-block.open .guide-block-body { display:block; }
+.guide-step {
+  display:flex; gap:10px; align-items:flex-start;
+  padding:6px 0; border-bottom:1px solid rgba(255,255,255,0.04);
+  font-size:11.5px; color:var(--text); line-height:1.65;
+}
+.guide-step:last-child { border-bottom:none; }
+.guide-step-num {
+  width:22px; height:22px; border-radius:50%; display:flex; align-items:center;
+  justify-content:center; font-size:10px; font-weight:800; flex-shrink:0; margin-top:1px;
+}
+.guide-tip {
+  padding:7px 10px; border-radius:6px; font-size:11px; line-height:1.6;
+  background:rgba(56,189,248,0.06); border:1px solid rgba(56,189,248,0.15); color:#93c5fd;
+  margin-top:6px;
+}
+.guide-warn {
+  padding:7px 10px; border-radius:6px; font-size:11px; line-height:1.6;
+  background:rgba(239,68,68,0.06); border:1px solid rgba(239,68,68,0.2); color:#fca5a5;
+  margin-top:6px;
+}
+.guide-tool-list { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+.guide-tool-pill {
+  font-size:9.5px; font-weight:700; padding:2px 8px; border-radius:8px;
+  background:rgba(52,211,153,0.1); color:#34d399; border:1px solid rgba(52,211,153,0.25);
+}
+/* Playbook steps */
+.pb-section { display:flex; flex-direction:column; gap:8px; }
+.pb-phase {
+  background:var(--bg); border:1px solid var(--border); border-radius:8px; overflow:hidden;
+}
+.pb-phase-head {
+  padding:9px 14px; display:flex; align-items:center; gap:10px;
+  border-bottom:1px solid var(--border); cursor:pointer;
+}
+.pb-phase-num {
+  width:24px; height:24px; border-radius:6px; display:flex; align-items:center;
+  justify-content:center; font-size:11px; font-weight:900; flex-shrink:0;
+}
+.pb-phase-title { font-size:12px; font-weight:800; color:var(--text); flex:1; }
+.pb-phase-time  { font-size:9.5px; color:var(--muted); }
+.pb-phase-body  { padding:10px 14px; display:none; }
+.pb-phase.open .pb-phase-body { display:block; }
+.pb-action {
+  display:flex; gap:10px; align-items:flex-start;
+  padding:5px 0; border-bottom:1px solid rgba(255,255,255,0.04);
+  font-size:11.5px; color:var(--text); line-height:1.65;
+}
+.pb-action:last-child { border-bottom:none; }
+.pb-action-icon { font-size:14px; flex-shrink:0; }
+.pb-escalate {
+  margin-top:8px; padding:8px 12px; border-radius:6px; font-size:11px;
+  background:rgba(239,68,68,0.07); border:1px solid rgba(239,68,68,0.25); color:#fca5a5;
+  line-height:1.6;
+}
+.pb-verdict-bar {
+  display:flex; gap:8px; align-items:center; padding:8px 12px; margin-top:8px;
+  border-radius:8px; font-size:11.5px; font-weight:700;
+}
