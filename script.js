@@ -6298,7 +6298,7 @@ Produce the triage assessment. Be specific to the values above — do not genera
     setHref("ip_viewdns",        `https://viewdns.info/reverseip/?host=${e(ip)}&t=1`);
     setHref("ip_scamalytics",    `https://scamalytics.com/ip/${e(ip)}`);
     setHref("ip_threatfox",      `https://threatfox.abuse.ch/browse.php?search=ioc%3A${e(ip)}`);
-    setHref("ip_pulsedive",      `https://pulsedive.com/indicator/?ioc=${e(ip)}`);
+    setHref("ip_pulsedive",      `https://pulsedive.com/explore/?q=ip=${e(ip)}`);
     setHref("ip_securitytrails", `https://securitytrails.com/list/ip/${e(ip)}`);
     setHref("ip_myip",           `https://myip.ms/info/whois/${e(ip)}`);
     setHref("ip_criminalip",    `https://www.criminalip.io/asset/report/${e(ip)}`);
@@ -6352,7 +6352,7 @@ Produce the triage assessment. Be specific to the values above — do not genera
     setHref("dom_socradar",      `https://socradar.io/threat-intelligence/domain/${e(domain)}`);
     setHref("dom_rdap",          `https://lookup.icann.org/lookup?name=${e(domain)}`);
     setHref("dom_passivedns",    `https://passivedns.mnemonic.no/?q=${e(domain)}`);
-    setHref("dom_pulsedive",     `https://pulsedive.com/indicator/?ioc=${e(domain)}`);
+    setHref("dom_pulsedive",     `https://pulsedive.com/explore/?q=ssl.domain=${e(domain)}`);
     setHref("dom_threatfox",     `https://threatfox.abuse.ch/browse.php?search=ioc%3A${e(domain)}`);
     setHref("dom_criminalip",    `https://www.criminalip.io/domain/report/${e(domain)}`);
     setHref("dom_threatbook",    `https://threatbook.io/domain/${e(domain)}`);
@@ -7156,6 +7156,41 @@ Note: external OSINT may not return results for private IPs.</div>`;
       // ── Fast flux / EDR killer patterns ──────────────────────────────────
       { pattern:/AuKill|Terminator\.exe|POORTRY|STONESTOP|spyboy/gi,          sev:"critical", label:"EDR killer tool detected (AuKill/Terminator/POORTRY) — used by RansomHub, BlackCat", mitre:["T1562.001"] },
       { pattern:/bring.*your.*own.*(?:driver|vuln)|byovd/gi,                  sev:"critical", label:"BYOVD attack pattern — bring your own vulnerable driver to disable EDR",         mitre:["T1562.001","T1068"] },
+      // ── 2025 Active Threat Patterns ────────────────────────────────────────
+      // MFA Fatigue / Push Bombing (Scattered Spider, Oktapus)
+      { pattern:/mfa.*push|push.*bomb|okta.*push|duo.*push|authenticator.*flood/gi,  sev:"critical", label:"MFA push bombing/fatigue attack — spam MFA prompts until user approves (Scattered Spider TTP)", mitre:["T1621"] },
+      // AS-REP Roasting
+      { pattern:/asreproast|Get-ASREPRoast|Rubeus.*asrep|GetNPUsers/gi,             sev:"critical", label:"AS-REP Roasting — requesting TGTs for accounts without pre-auth for offline cracking", mitre:["T1558.004"] },
+      // DCSync
+      { pattern:/dcsync|drsuapi|DRSGetNCChanges|lsadump::dcsync|Invoke-DCSync/gi,   sev:"critical", label:"DCSync — replicating AD password hashes as if a Domain Controller (full domain compromise)", mitre:["T1003.006"] },
+      // Golden/Silver Ticket
+      { pattern:/golden.*ticket|silver.*ticket|kerberos.*forge|kerbgolden/gi,        sev:"critical", label:"Kerberos ticket forgery (Golden/Silver Ticket) — persistent privileged access bypassing auth", mitre:["T1558.001","T1558.002"] },
+      // Process Hollowing
+      { pattern:/NtUnmapViewOfSection|ZwUnmapViewOfSection|process.*hollow|CREATE_SUSPENDED.*WriteProcessMemory/gi, sev:"critical", label:"Process hollowing — legitimate process hollowed and replaced with malicious code", mitre:["T1055.012"] },
+      // Reflective DLL Injection
+      { pattern:/ReflectiveDLL|reflective.*inject|reflective.*load/gi,               sev:"critical", label:"Reflective DLL injection — DLL loaded from memory without touching disk", mitre:["T1055.001"] },
+      // Credential Stuffing / Spraying
+      { pattern:/credential.*stuff|password.*spray|kerbrute|spray\.py|ruler\.exe/gi, sev:"high",     label:"Credential stuffing/password spraying — automated login attacks with breached credentials", mitre:["T1110.003","T1110.004"] },
+      // GenAI / Prompt Injection
+      { pattern:/prompt.*inject|jailbreak.*llm|ignore.*previous.*instruction|DAN.*mode|system.*prompt.*leak/gi, sev:"critical", label:"AI prompt injection/jailbreak — manipulating LLM to bypass safety controls", mitre:["T1059"] },
+      // MCP / Agentic AI attacks
+      { pattern:/mcp.*hijack|tool.*poison.*mcp|agentic.*escape|mcp.*server.*malicious/gi, sev:"critical", label:"MCP tool poisoning / agentic AI attack — compromising AI agent infrastructure", mitre:["T1195"] },
+      // SVG phishing (2025 dominant delivery)
+      { pattern:/\.svg.*<script|svg.*onload\s*=|<svg[^>]*>.*<script/gi,             sev:"critical", label:"SVG phishing — weaponized SVG file with embedded JavaScript (dominant 2025 delivery vector)", mitre:["T1566.001","T1059.007"] },
+      // Living off Trusted Sites (LOTS)
+      { pattern:/blob:https:\/\/|1drv\.ms|sharepoint\.com\/.*\.exe|onedrive.*malware/gi, sev:"high", label:"Living off Trusted Sites (LOTS) — abusing legitimate cloud storage for malware delivery", mitre:["T1105","T1608.001"] },
+      // Cloud credential exposure
+      { pattern:/AKIA[A-Z0-9]{16}|aws.*secret.*key|azure.*client.*secret|gcp.*service.*account/gi, sev:"critical", label:"Cloud credential exposure — AWS/Azure/GCP API keys detected in script", mitre:["T1552.001","T1078.004"] },
+      // Container/Kubernetes escape
+      { pattern:/kubectl.*--token|serviceaccount.*token|docker\.sock|container.*escape|k8s.*secrets/gi, sev:"critical", label:"Container/K8s escape — accessing host or cluster secrets from container context", mitre:["T1610","T1552.007"] },
+      // SIM Swapping
+      { pattern:/sim.*swap|simswap|port.*out.*scam/gi,                               sev:"critical", label:"SIM swapping — mobile number hijacking to bypass SMS MFA (Scattered Spider TTP)", mitre:["T1621","T1078"] },
+      // Ghost/Akira ransomware (CISA 2025 advisories)
+      { pattern:/\.ghost\b|\.cring\b|readme_akira|\.akira\b|akira.*ransom/gi,       sev:"critical", label:"Ghost/Akira ransomware indicator — CISA-warned active ransomware families (2025)", mitre:["T1486"] },
+      // Vishing / IT helpdesk impersonation
+      { pattern:/it.*helpdesk.*remote|it.*support.*install|helpdesk.*anydesk|vishing.*it/gi, sev:"critical", label:"IT helpdesk vishing — attacker impersonates IT support to gain remote access (Black Basta TTP)", mitre:["T1566.004","T1219"] },
+      // Markdown injection (Teams/Notion)
+      { pattern:/\]\(javascript:|!\[.*\]\(data:text\/html|data:application\/.*base64/gi, sev:"high",  label:"Markdown/HTML injection — malicious payload in markdown rendering context", mitre:["T1059.007"] },
     ],
   };;
 
@@ -11970,12 +12005,12 @@ Generated by HawkEye v${TOOLKIT_VERSION}`;
              {l:"OTX",          u: q => `https://otx.alienvault.com/indicator/ip/${enc(q)}`},
              {l:"GreyNoise",    u: q => `https://viz.greynoise.io/ip/${enc(q)}`},
              {l:"FeodoTracker", u: q => `https://feodotracker.abuse.ch/browse.php?search=${enc(q)}`},
-             {l:"Pulsedive",    u: q => `https://pulsedive.com/indicator/?ioc=${enc(q)}`},
+             {l:"Pulsedive",    u: q => `https://pulsedive.com/explore/?q=ssl.domain=${enc(q)}`},
              {l:"AbuseIPDB",    u: q => `https://www.abuseipdb.com/check/${enc(q)}`}],
     domain: [{l:"ThreatFox",    u: q => `https://threatfox.abuse.ch/browse.php?search=ioc%3A${enc(q)}`},
              {l:"OTX",          u: q => `https://otx.alienvault.com/indicator/domain/${enc(q)}`},
              {l:"URLhaus",      u: q => `https://urlhaus.abuse.ch/browse.php?search=${enc(q)}`},
-             {l:"Pulsedive",    u: q => `https://pulsedive.com/indicator/?ioc=${enc(q)}`},
+             {l:"Pulsedive",    u: q => `https://pulsedive.com/explore/?q=ssl.domain=${enc(q)}`},
              {l:"URLScan",      u: q => `https://urlscan.io/search/#domain:${enc(q)}`}],
     hash:   [{l:"MalwareBazaar",u: q => `https://bazaar.abuse.ch/browse.php?search=${enc(q)}`},
              {l:"ThreatFox",    u: q => `https://threatfox.abuse.ch/browse.php?search=ioc%3A${enc(q)}`},
@@ -13326,5 +13361,1803 @@ Generated by HawkEye v${TOOLKIT_VERSION}`;
     });
   })();
 
+  // ══════════════════════════════════════════════════════════════════════════
+  // ALERT TRIAGE RED FLAGS + SOC QUERY LIBRARY
+  // ══════════════════════════════════════════════════════════════════════════
 
-});
+  // ── Alert Triage: Red Flags & Indicators ─────────────────────────────────
+  const TRIAGE_ALERTS = [
+    // ── NETWORK ──────────────────────────────────────────────────────────────
+    { cat:"network", sev:"critical", color:"#ef4444", title:"C2 Beaconing Pattern Detected",
+      indicators:[
+        { sev:"critical", text:"Regular, periodic outbound connections at fixed intervals (beacon jitter) to same external IP — especially port 443/80/8080" },
+        { sev:"critical", text:"DNS queries to newly registered domains (<30 days) or high-entropy DGA domains (e.g. xkjd82hsk.xyz)" },
+        { sev:"critical", text:"Large outbound data transfer to external IP with no corresponding inbound requests" },
+        { sev:"high",     text:"Connections to Tor exit nodes, bulletproof hosting ASNs (AS9009, AS49453, AS59711), or high-risk TLDs (.xyz .top .ru .onion)" },
+        { sev:"high",     text:"HTTP POST requests to uncommon ports (4444, 8443, 50050, 1337, 31337) — common C2 listener ports" },
+        { sev:"medium",   text:"User-Agent string mismatch — browser process making requests with cURL/Python user agents" },
+      ],
+      redflags:["Fixed-interval connections","DGA domains","Unusual ports","Tor/bulletproof IPs"],
+      mitre:["T1071.001","T1095","T1571","T1568.002"],
+      pivot:"Check: src_ip, bytes_out, connection frequency, JA3/JA3S fingerprint, dst_country"
+    },
+    { cat:"network", sev:"critical", color:"#ef4444", title:"Data Exfiltration Indicators",
+      indicators:[
+        { sev:"critical", text:"Unusually large outbound transfer (>500MB) to single external IP outside business hours" },
+        { sev:"critical", text:"Compressed/encrypted archives (.zip .7z .rar) transferred via HTTP/FTP/DNS to external host" },
+        { sev:"critical", text:"DNS tunneling: unusually long DNS queries (>100 chars), high-frequency TXT/NULL record lookups" },
+        { sev:"high",     text:"Cloud storage upload (Mega, Dropbox, OneDrive) from workstation that doesn't normally use these services" },
+        { sev:"high",     text:"Emails with large attachments sent to personal/external domains from user with no prior such behavior" },
+        { sev:"medium",   text:"Staging directory created in %TEMP%, C:\\Users\\Public, or AppData with compressed files" },
+      ],
+      redflags:["Volume anomaly","Off-hours transfer","DNS tunneling","Cloud upload"],
+      mitre:["T1041","T1048","T1048.001","T1567"],
+      pivot:"Check: bytes_out per hour baseline, file names in proxy logs, DNS query length distribution"
+    },
+    { cat:"network", sev:"high", color:"#fbbf24", title:"Port Scanning / Internal Reconnaissance",
+      indicators:[
+        { sev:"critical", text:"Single host generating SYN packets to 20+ ports/hosts in under 60 seconds — horizontal/vertical scan" },
+        { sev:"high",     text:"NMAP-style scan signatures: OS detection probes, service banner grabs across subnet" },
+        { sev:"high",     text:"ARP requests from workstation to all IPs in subnet (host discovery)" },
+        { sev:"medium",   text:"Connections from workstation to SMB (445), RDP (3389), WMI (135) across multiple internal hosts" },
+        { sev:"medium",   text:"DNS reverse lookup storm: PTR queries for all IPs in a /24 range" },
+      ],
+      redflags:["Multi-host SYN","Service enumeration","Subnet sweep"],
+      mitre:["T1046","T1135","T1016"],
+      pivot:"Check: src connection count per minute, dst port variety, time of day, user context"
+    },
+
+    // ── ENDPOINT ─────────────────────────────────────────────────────────────
+    { cat:"endpoint", sev:"critical", color:"#ef4444", title:"Suspicious Process Execution",
+      indicators:[
+        { sev:"critical", text:"Office process (winword.exe, excel.exe) spawning PowerShell, cmd.exe, wscript.exe, or mshta.exe — macro execution" },
+        { sev:"critical", text:"PowerShell executing with -EncodedCommand (-enc) flag — payload hidden in Base64" },
+        { sev:"critical", text:"LOLBin chain: certutil.exe -urlcache, mshta.exe http://, regsvr32.exe /s /u /i:http://" },
+        { sev:"critical", text:"Process running from temp/public paths: %TEMP%, C:\\Users\\Public, C:\\Windows\\Temp" },
+        { sev:"critical", text:"Double extension file executed: invoice.pdf.exe, report.doc.exe" },
+        { sev:"high",     text:"svchost.exe, lsass.exe, or other system processes running from non-System32 path" },
+        { sev:"high",     text:"Unsigned executable writing to HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" },
+        { sev:"medium",   text:"New service installed outside of business hours or software deployment windows" },
+      ],
+      redflags:["Office→Shell","Encoded PS","LOLBin chain","Wrong path","Double ext"],
+      mitre:["T1059.001","T1218","T1036.005","T1547.001"],
+      pivot:"THM SOC: Check parent-child process tree, EventID 4688 (process create), Sysmon Event 1"
+    },
+    { cat:"endpoint", sev:"critical", color:"#ef4444", title:"Memory Injection / Process Manipulation",
+      indicators:[
+        { sev:"critical", text:"CreateRemoteThread or NtQueueApcThread called against a different process (Sysmon Event 8)" },
+        { sev:"critical", text:"Unusual process with no on-disk image: process running from memory (reflective loading)" },
+        { sev:"critical", text:"Hollowed process: child process has different PE hash than parent binary on disk" },
+        { sev:"critical", text:"VirtualAllocEx + WriteProcessMemory + CreateRemoteThread API sequence in single process" },
+        { sev:"high",     text:"DLL loaded from unusual path in system process (e.g. svchost.exe loading DLL from %TEMP%)" },
+        { sev:"high",     text:"Sysmon Event 25 (ProcessTampering): process image does not match on-disk binary" },
+      ],
+      redflags:["CreateRemoteThread","Memory-only process","DLL sideload"],
+      mitre:["T1055","T1055.001","T1055.012","T1574.002"],
+      pivot:"THM: Check Sysmon EventID 7 (ImageLoad), 8 (CreateRemoteThread), 10 (ProcessAccess)"
+    },
+    { cat:"endpoint", sev:"high", color:"#fbbf24", title:"Persistence Mechanism Installed",
+      indicators:[
+        { sev:"critical", text:"New scheduled task created pointing to %TEMP%, %APPDATA%, or Public folders" },
+        { sev:"critical", text:"Registry Run key modification: HKCU\\...\\Run or HKLM\\...\\Run outside software deployment" },
+        { sev:"high",     text:"New Windows service installed by non-admin account or with suspicious binary path" },
+        { sev:"high",     text:"Startup folder file drop: C:\\Users\\<user>\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\" },
+        { sev:"high",     text:"WMI subscription created: permanent event consumer pointing to script or executable" },
+        { sev:"medium",   text:"BITS job created via bitsadmin.exe or PowerShell Start-BitsTransfer" },
+      ],
+      redflags:["Scheduled task in temp","Run key write","Startup folder drop","WMI subscription"],
+      mitre:["T1053.005","T1547.001","T1543.003","T1546.003","T1197"],
+      pivot:"THM: EventID 4698 (task created), 7045 (service installed), Sysmon 12/13 (registry)"
+    },
+
+    // ── AUTH ─────────────────────────────────────────────────────────────────
+    { cat:"auth", sev:"critical", color:"#ef4444", title:"Credential Access / Dumping",
+      indicators:[
+        { sev:"critical", text:"lsass.exe accessed by non-system process (Sysmon EventID 10 with target lsass.exe)" },
+        { sev:"critical", text:"procdump.exe or comsvcs.dll MiniDump targeting lsass.exe process" },
+        { sev:"critical", text:"mimikatz signatures: sekurlsa::, lsadump::, kerberos:: commands in command line" },
+        { sev:"critical", text:"DCSync: user account making DRSGetNCChanges replication request to DC (EventID 4662)" },
+        { sev:"critical", text:"SAM/NTDS.dit copy attempt: reg.exe save HKLM\\SAM or vssadmin used to access volume shadow" },
+        { sev:"high",     text:"Kerberoasting: unusual service ticket requests (EventID 4769, encryption type 0x17=RC4)" },
+        { sev:"high",     text:"AS-REP Roasting: AS-REQ without pre-auth for user accounts (EventID 4768 with no pre-auth)" },
+      ],
+      redflags:["lsass access","MiniDump","DCSync","Kerberoasting (RC4 tickets)"],
+      mitre:["T1003.001","T1003.006","T1558.003","T1558.004"],
+      pivot:"THM: EventID 4662 (object access), 4769 (Kerberos ticket), Sysmon 10 (ProcessAccess)"
+    },
+    { cat:"auth", sev:"critical", color:"#ef4444", title:"Account Takeover / Brute Force",
+      indicators:[
+        { sev:"critical", text:"Multiple EventID 4625 (failed logon) from same source IP across multiple accounts — password spray" },
+        { sev:"critical", text:"Successful logon (4624) immediately after series of failures from same IP — stuffing success" },
+        { sev:"critical", text:"MFA push notifications spike: user receiving 10+ MFA requests in 5 minutes without initiating (push bombing)" },
+        { sev:"high",     text:"Logon from impossible travel: same account authenticated from two countries within <1 hour" },
+        { sev:"high",     text:"Logon from known Tor exit node, VPN, or anonymizer IP (check GreyNoise / AbuseIPDB)" },
+        { sev:"high",     text:"Service account interactive logon (LogonType 2 or 10) — service accounts should only network logon" },
+        { sev:"medium",   text:"Account enumeration: EventID 4776 (NTLM auth attempt) with STATUS_NO_SUCH_USER responses" },
+      ],
+      redflags:["Multi-account failures","MFA fatigue","Impossible travel","Tor logon"],
+      mitre:["T1110.001","T1110.003","T1621","T1078"],
+      pivot:"THM: Correlate 4625/4624 EventIDs, check LogonType (3=network, 10=remote interactive)"
+    },
+    { cat:"auth", sev:"high", color:"#fbbf24", title:"Privilege Escalation Indicators",
+      indicators:[
+        { sev:"critical", text:"Non-admin user added to Domain Admins or local Administrators group (EventID 4728/4732)" },
+        { sev:"critical", text:"UAC bypass: request for elevation via auto-elevating COM objects or environment variable hijacking" },
+        { sev:"high",     text:"Token impersonation: SeImpersonatePrivilege abuse (Potato attacks) by service accounts" },
+        { sev:"high",     text:"New admin account created outside provisioning process (EventID 4720 + 4732 in sequence)" },
+        { sev:"high",     text:"Special privileges assigned to new logon (EventID 4672) for unexpected user account" },
+        { sev:"medium",   text:"RunAs execution or credential prompt for admin context from standard user workstation" },
+      ],
+      redflags:["Group membership change","UAC bypass","Token impersonation","New admin account"],
+      mitre:["T1078","T1548.002","T1134","T1136.001"],
+      pivot:"THM: EventID 4728/4732 (group add), 4672 (special privileges), 4720 (account created)"
+    },
+
+    // ── EMAIL ─────────────────────────────────────────────────────────────────
+    { cat:"email", sev:"critical", color:"#ef4444", title:"Phishing Email Indicators",
+      indicators:[
+        { sev:"critical", text:"SPF=FAIL + DKIM=FAIL + DMARC=FAIL on email claiming to be from known brand — spoofing" },
+        { sev:"critical", text:"Display name impersonation: From shows 'PayPal Security' but email domain is paypa1.com or paypal-secure.xyz" },
+        { sev:"critical", text:"Reply-To differs from From domain — common in BEC, user replies go to attacker inbox" },
+        { sev:"critical", text:"SVG attachment or HTML attachment (2025): .svg and .html files contain credential harvesting page" },
+        { sev:"critical", text:"QR code image in email body (quishing): redirects to phishing page, bypasses URL scanners" },
+        { sev:"high",     text:"Newly registered domain (<30 days) in From header or URL: use WHOIS creation date check" },
+        { sev:"high",     text:"URL redirect chain: bit.ly → drive.google.com → actual phishing page (multi-hop redirect)" },
+        { sev:"high",     text:"Attachment with double extension: invoice.pdf.exe, statement.doc.lnk" },
+        { sev:"medium",   text:"Email sent during off-hours targeting executive — higher BEC risk, verify via call-back" },
+      ],
+      redflags:["SPF/DKIM/DMARC fail","Domain impersonation","Reply-To mismatch","SVG/HTML attach","QR code"],
+      mitre:["T1566.001","T1566.002","T1598.003","T1036.007"],
+      pivot:"THM: Check email headers in analyzer, pivot domain to VT/URLScan, verify sender via MXToolbox"
+    },
+    { cat:"email", sev:"critical", color:"#ef4444", title:"Business Email Compromise (BEC)",
+      indicators:[
+        { sev:"critical", text:"Lookalike domain email claiming to be CEO/CFO requesting urgent wire transfer or gift cards" },
+        { sev:"critical", text:"Email rule created in victim mailbox to forward all mail to external address (auto-forward rule)" },
+        { sev:"critical", text:"Inbox rule to delete/move security alerts, password reset emails, or IT communications" },
+        { sev:"high",     text:"Login to corporate email from new country followed immediately by inbox rule creation" },
+        { sev:"high",     text:"Email thread hijacking: reply to legitimate email chain with malicious attachment mid-conversation" },
+        { sev:"high",     text:"Vendor impersonation: email from domain similar to trusted supplier requesting invoice payment" },
+      ],
+      redflags:["Urgent wire request","Inbox forwarding rule","New country login","Thread hijack"],
+      mitre:["T1566.001","T1534","T1564.008","T1078"],
+      pivot:"THM SOC L1: Check inbox rules via O365 admin, UAL (Unified Audit Log), mailbox delegate access"
+    },
+
+    // ── CLOUD ─────────────────────────────────────────────────────────────────
+    { cat:"cloud", sev:"critical", color:"#ef4444", title:"Cloud Account Compromise",
+      indicators:[
+        { sev:"critical", text:"Root/admin account login without MFA from new IP or country (AWS CloudTrail, Azure AD Sign-in logs)" },
+        { sev:"critical", text:"IAM credential created by compromised account: CreateAccessKey, AddUserToGroup, CreateUser" },
+        { sev:"critical", text:"CloudTrail/Azure AD logging disabled: DeleteTrail, StopLogging, DiagnosticSettings delete" },
+        { sev:"critical", text:"Unusual resource creation in new region: EC2 instances in regions never used (cryptomining)" },
+        { sev:"high",     text:"Service principal created with broad permissions (Owner/Global Admin) outside change management" },
+        { sev:"high",     text:"Large S3/Azure Blob download by non-application identity — potential data exfiltration" },
+        { sev:"medium",   text:"Security group/firewall rule opened to 0.0.0.0/0 on sensitive ports (22, 3389, 1433)" },
+      ],
+      redflags:["Root login no MFA","IAM key created","Logging disabled","Unexpected region","Open to world"],
+      mitre:["T1078.004","T1537","T1562.008","T1136.003"],
+      pivot:"THM: Check CloudTrail/Unified Audit Log, correlate with GuardDuty findings, verify via WHOIS of source IP"
+    },
+    { cat:"cloud", sev:"high", color:"#fbbf24", title:"Container / Kubernetes Anomaly",
+      indicators:[
+        { sev:"critical", text:"Container running as root with hostPID=true or hostNetwork=true — container escape risk" },
+        { sev:"critical", text:"kubectl exec into running production pod by non-DevOps identity" },
+        { sev:"critical", text:"Service account token accessed from outside the cluster (leaked KUBECONFIG)" },
+        { sev:"high",     text:"Privileged container created: securityContext.privileged=true" },
+        { sev:"high",     text:"Crypto mining image deployed (xmrig, monero, minergate in image name or command)" },
+        { sev:"medium",   text:"Unusual image pulled from non-approved registry (Docker Hub pull from container running in prod)" },
+      ],
+      redflags:["Privileged container","Root in container","External SA token","Miner image"],
+      mitre:["T1610","T1552.007","T1613"],
+      pivot:"Check: Kubernetes audit logs, Falco alerts, container runtime logs, image provenance"
+    },
+
+    // ── RANSOMWARE ────────────────────────────────────────────────────────────
+    { cat:"ransomware", sev:"critical", color:"#7c3aed", title:"Pre-Ransomware Indicators (Act NOW)",
+      indicators:[
+        { sev:"critical", text:"Volume Shadow Copy deletion: vssadmin delete shadows /all, wbadmin delete catalog, bcdedit /set recoveryenabled no" },
+        { sev:"critical", text:"Mass file rename: files changing extensions to .locked, .encrypted, .akira, .ghost, .crypt, .wncry" },
+        { sev:"critical", text:"Anti-forensics: wevtutil cl (event log clear), EventID 1102 (log cleared), cipher /w" },
+        { sev:"critical", text:"Process kill list execution: taskkill targeting AV, backup, database, SQL Server processes" },
+        { sev:"critical", text:"Cobalt Strike/Sliver beacon activity in the 48-72 hours before encryption begins (dwell time)" },
+        { sev:"critical", text:"Network shares enumerated (net view, net use) and accessed en masse from single host" },
+        { sev:"high",     text:"Backup software agents stopped or uninstalled (Veeam, Backup Exec, Windows Backup)" },
+        { sev:"high",     text:"RDP or PSExec used to move laterally to backup servers, domain controllers" },
+      ],
+      redflags:["Shadow copy delete","Mass file rename","Log clearing","AV killed","Backup agent stopped"],
+      mitre:["T1490","T1486","T1070.001","T1562.001","T1021.002"],
+      pivot:"ISOLATE IMMEDIATELY. Check: all hosts with shadow copy deletion in last 4 hours, lateral movement from patient zero"
+    },
+    { cat:"ransomware", sev:"critical", color:"#7c3aed", title:"Active Ransomware / Double Extortion",
+      indicators:[
+        { sev:"critical", text:"Ransom note file created: README.txt, HOW_TO_DECRYPT.txt, AKIRA_README.txt in multiple directories" },
+        { sev:"critical", text:"Files encrypted with custom extension (.locked, .akira, .ghost, .cring) — check file magic bytes vs extension" },
+        { sev:"critical", text:"Exfiltration occurred BEFORE encryption (double extortion): large outbound transfer in prior 24-48h" },
+        { sev:"critical", text:"Tor onion address in ransom note — ransomware group's victim portal" },
+      ],
+      redflags:["Ransom note","Encrypted files","Pre-exfil traffic","Tor address"],
+      mitre:["T1486","T1041","T1657"],
+      pivot:"Activate IR plan. Preserve memory. Do NOT pay until IR assessment. Check: data exfil to Mega/cloud in prior 48h"
+    },
+
+    // ── LATERAL MOVEMENT ──────────────────────────────────────────────────────
+    { cat:"lateral", sev:"critical", color:"#ef4444", title:"Lateral Movement Techniques",
+      indicators:[
+        { sev:"critical", text:"PsExec execution on remote host: EventID 7045 (service install named PSEXESVC), 4697, or 4624 LogonType 3 from source" },
+        { sev:"critical", text:"WMI remote execution: wmiprvse.exe spawning cmd/powershell on remote host" },
+        { sev:"critical", text:"Pass-the-Hash: NTLM authentication with empty LM hash and known credential theft prior" },
+        { sev:"critical", text:"Golden/Silver Ticket usage: Kerberos TGT/TGS with unusually long lifetime or RC4 encryption from non-legacy system" },
+        { sev:"critical", text:"PowerShell remoting: Enter-PSSession or Invoke-Command from non-admin host to multiple targets" },
+        { sev:"high",     text:"RDP (3389) connections from workstation to workstation — W2W lateral movement (users don't normally RDP)" },
+        { sev:"high",     text:"Admin shares accessed (C$, ADMIN$, IPC$) from non-admin workstation outside change window" },
+        { sev:"medium",   text:"Service account authentication to multiple hosts in short time — possible pass-the-ticket" },
+      ],
+      redflags:["PsExec","WMI remote spawn","Pass-the-Hash","W2W RDP","Admin share access"],
+      mitre:["T1021.002","T1047","T1550.002","T1021.001","T1570"],
+      pivot:"THM SOC: Check EventID 4624 LogonType 3, source of connection, correlate with prior credential theft event"
+    },
+  ];
+
+  // ── SOC Query Library (KQL · SPL · ELK · Sigma) ──────────────────────────
+  // Based on TryHackMe SOC Level 1 & 2 curriculum
+  const SOC_QUERIES = [
+    // ── PROCESS (KQL) ─────────────────────────────────────────────────────────
+    { type:"kql", cat:"process", mitre:"T1059.001", title:"PowerShell Encoded Command Execution",
+      desc:"Detects PowerShell launched with -EncodedCommand flag (-enc / -e) — hides payload from casual inspection",
+      query:`SecurityEvent
+| where EventID == 4688
+| where ProcessName endswith "powershell.exe"
+| where CommandLine has_any("-enc","-EncodedCommand","-e ")
+| project TimeGenerated, Computer, Account, CommandLine, ParentProcessName
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"process", mitre:"T1218", title:"LOLBin Execution (certutil/mshta/regsvr32)",
+      desc:"Detects known LOLBins used for malicious code execution — certutil downloads, mshta HTA, regsvr32 COM scriptlet",
+      query:`SecurityEvent
+| where EventID == 4688
+| where ProcessName has_any("certutil.exe","mshta.exe","regsvr32.exe","wmic.exe","rundll32.exe","cmstp.exe")
+| where CommandLine has_any("urlcache","http://","https://","javascript:","vbscript:","scrobj.dll")
+| project TimeGenerated, Computer, Account, ProcessName, CommandLine
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"process", mitre:"T1055", title:"Process Injection — CreateRemoteThread (Sysmon)",
+      desc:"Sysmon Event 8 — CreateRemoteThread from one process into another (classic injection)",
+      query:`Event
+| where Source == "Microsoft-Windows-Sysmon"
+| where EventID == 8
+| extend details = parse_xml(EventData)
+| extend SourceImage = tostring(details.DataItem.SourceImage)
+| extend TargetImage = tostring(details.DataItem.TargetImage)
+| where TargetImage !in ("C:\\\\Windows\\\\System32\\\\svchost.exe") // tune as needed
+| project TimeGenerated, Computer, SourceImage, TargetImage
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"process", mitre:"T1003.001", title:"LSASS Memory Access (Credential Dumping)",
+      desc:"Sysmon Event 10 — process accessing LSASS memory. Non-system processes doing this = credential theft",
+      query:`Event
+| where Source == "Microsoft-Windows-Sysmon"
+| where EventID == 10
+| where EventData has "lsass.exe"
+| where EventData !has_any("C:\\\\Windows\\\\System32","C:\\\\Windows\\\\SysWOW64","MsMpEng.exe")
+| project TimeGenerated, Computer, EventData
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"process", mitre:"T1547.001", title:"Registry Run Key Persistence",
+      desc:"Sysmon Event 13 — registry value set in autorun keys. Malware writes here to survive reboots",
+      query:`Event
+| where Source == "Microsoft-Windows-Sysmon"
+| where EventID == 13
+| where EventData has_any("\\\\Run\\\\","\\\\RunOnce\\\\","\\\\RunServices\\\\","\\\\Winlogon\\\\")
+| project TimeGenerated, Computer, EventData
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"process", mitre:"T1053.005", title:"Suspicious Scheduled Task Creation",
+      desc:"Detects scheduled tasks created pointing to temp/public paths — common persistence after compromise",
+      query:`SecurityEvent
+| where EventID == 4698
+| extend TaskXML = extract("<TaskXML>(.*?)</TaskXML>", 1, EventData)
+| where TaskXML has_any("%TEMP%","%APPDATA%","C:\\\\Users\\\\Public","C:\\\\Windows\\\\Temp")
+| project TimeGenerated, Computer, Account, TaskXML
+| order by TimeGenerated desc` },
+
+    // ── NETWORK (KQL) ─────────────────────────────────────────────────────────
+    { type:"kql", cat:"network", mitre:"T1071.001", title:"Beaconing Detection — Regular Outbound Intervals",
+      desc:"Finds hosts making connections to same external IP at near-regular intervals — C2 beacon pattern",
+      query:`AzureNetworkAnalytics_CL
+| where TimeGenerated > ago(24h)
+| where FlowType_s == "ExternalPublic"
+| where L4Protocol_s == "T"
+| summarize connection_count=count(), times=make_list(TimeGenerated, 100)
+    by SrcIP_s, DestIP_s, DestPort_d
+| where connection_count > 20
+| project SrcIP_s, DestIP_s, DestPort_d, connection_count
+| order by connection_count desc` },
+
+    { type:"kql", cat:"network", mitre:"T1568.002", title:"DGA Domain Detection (High Entropy DNS)",
+      desc:"Finds DNS queries to high-entropy domains likely generated by Domain Generation Algorithms",
+      query:`DnsEvents
+| where TimeGenerated > ago(1h)
+| where Name !endswith ".microsoft.com" and Name !endswith ".windows.com"
+| extend domain_len = strlen(Name)
+| extend subdomain = extract("^([^\\.]+)\\.", 1, Name)
+| extend sub_len = strlen(subdomain)
+| where sub_len > 12
+| where Name matches regex "[a-z0-9]{8,}\\.(?:com|net|xyz|top|ru|cc)"
+| summarize count() by Name, ClientIP
+| where count_ > 5
+| order by count_ desc` },
+
+    { type:"kql", cat:"network", mitre:"T1041", title:"Large Outbound Transfer Anomaly",
+      desc:"Identifies endpoints with unusually high outbound data — potential exfiltration",
+      query:`AzureNetworkAnalytics_CL
+| where TimeGenerated > ago(24h)
+| where FlowType_s == "ExternalPublic"
+| summarize total_bytes_out = sum(OutboundBytes_d) by SrcIP_s, bin(TimeGenerated, 1h)
+| where total_bytes_out > 100000000  // 100MB per hour
+| order by total_bytes_out desc` },
+
+    { type:"kql", cat:"network", mitre:"T1046", title:"Internal Port Scan Detection",
+      desc:"Detects a single source IP connecting to many unique destination ports — internal reconnaissance",
+      query:`AzureNetworkAnalytics_CL
+| where TimeGenerated > ago(1h)
+| where FlowType_s == "IntraVNet"
+| summarize unique_ports = dcount(DestPort_d), connections = count()
+    by SrcIP_s, bin(TimeGenerated, 5m)
+| where unique_ports > 20
+| order by unique_ports desc` },
+
+    // ── AUTH (KQL) ────────────────────────────────────────────────────────────
+    { type:"kql", cat:"auth", mitre:"T1110.003", title:"Password Spray Attack Detection",
+      desc:"THM SOC L1: Finds IPs attempting login to many accounts with few failures per account — spray pattern",
+      query:`SecurityEvent
+| where EventID == 4625
+| where TimeGenerated > ago(1h)
+| summarize failed_accounts = dcount(TargetAccount),
+            total_failures = count()
+    by IpAddress, bin(TimeGenerated, 5m)
+| where failed_accounts > 10 and total_failures > 15
+| order by failed_accounts desc` },
+
+    { type:"kql", cat:"auth", mitre:"T1078", title:"Successful Login After Brute Force",
+      desc:"Finds accounts that had many failures then suddenly succeeded — credential stuffing success",
+      query:`let failures = SecurityEvent
+| where EventID == 4625
+| summarize failure_count=count() by TargetAccount, IpAddress;
+SecurityEvent
+| where EventID == 4624
+| join kind=inner failures on TargetAccount, IpAddress
+| where failure_count > 5
+| project TimeGenerated, TargetAccount, IpAddress, failure_count, LogonType
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"auth", mitre:"T1558.003", title:"Kerberoasting Detection (RC4 Service Tickets)",
+      desc:"THM SOC L2: EventID 4769 with RC4 (0x17) encryption — service ticket for offline cracking",
+      query:`SecurityEvent
+| where EventID == 4769
+| where TicketEncryptionType == "0x17"  // RC4-HMAC
+| where ServiceName !endswith "$"       // not machine accounts
+| where TicketOptions != "0x40800000"   // not from DC
+| project TimeGenerated, Computer, SubjectUserName, ServiceName, IpAddress
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"auth", mitre:"T1003.006", title:"DCSync Attack Detection",
+      desc:"THM SOC L2: EventID 4662 with GUID for DS-Replication-Get-Changes — non-DC account replicating AD",
+      query:`SecurityEvent
+| where EventID == 4662
+| where Properties has "1131f6aa-9c07-11d1-f79f-00c04fc2dcd2"  // DS-Replication-Get-Changes
+    or Properties has "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2"  // DS-Replication-Get-Changes-All
+| where SubjectUserName !endswith "$"  // not machine account
+| project TimeGenerated, Computer, SubjectUserName, SubjectDomainName, Properties
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"auth", mitre:"T1021.001", title:"Impossible Travel / Anomalous Sign-In",
+      desc:"Detects same user authenticating from two geographically distant locations in short time",
+      query:`SigninLogs
+| where TimeGenerated > ago(24h)
+| where ResultType == 0  // successful
+| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName
+| summarize locations = make_list(Location), times = make_list(TimeGenerated),
+            ips = make_list(IPAddress) by UserPrincipalName
+| where array_length(locations) > 1
+| extend country1 = tostring(locations[0]), country2 = tostring(locations[1])
+| where country1 != country2` },
+
+    // ── PERSISTENCE ────────────────────────────────────────────────────────────
+    { type:"kql", cat:"persistence", mitre:"T1543.003", title:"Suspicious Windows Service Installed",
+      desc:"THM: EventID 7045 — new service installed. Watch for temp paths, mimikatz, or unknown binaries",
+      query:`SecurityEvent
+| where EventID == 7045
+| where ServiceFileName has_any("%TEMP%","%APPDATA%","C:\\\\Users\\\\Public",
+    "C:\\\\Windows\\\\Temp","mimikatz","psexesvc","cobaltstrike")
+| project TimeGenerated, Computer, Account, ServiceName, ServiceFileName
+| order by TimeGenerated desc` },
+
+    // ── LATERAL MOVEMENT ──────────────────────────────────────────────────────
+    { type:"kql", cat:"lateral", mitre:"T1021.002", title:"PsExec Lateral Movement (EventID 7045)",
+      desc:"THM SOC L2: PSEXESVC service install indicates PsExec-based lateral movement",
+      query:`SecurityEvent
+| where EventID in (7045, 4697)
+| where ServiceName =~ "PSEXESVC" or ServiceFileName has "psexe"
+| project TimeGenerated, Computer, Account, ServiceName, ServiceFileName
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"lateral", mitre:"T1047", title:"WMI Remote Execution",
+      desc:"Detects WMI used to spawn processes remotely — common C2 lateral movement technique",
+      query:`Event
+| where Source == "Microsoft-Windows-Sysmon"
+| where EventID == 1
+| where EventData has "wmiprvse.exe"
+| where EventData has_any("cmd.exe","powershell.exe","wscript.exe","mshta.exe")
+| project TimeGenerated, Computer, EventData
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"lateral", mitre:"T1550.002", title:"Pass-the-Hash Detection",
+      desc:"THM SOC L2: NTLM logon (LogonType 3) with empty LM hash — possible PtH authentication",
+      query:`SecurityEvent
+| where EventID == 4624
+| where LogonType == 3
+| where AuthenticationPackageName == "NTLM"
+| where LmPackageName == "NTLM V2"
+| where SubjectUserName != "-"
+| where TargetUserName !endswith "$"
+| project TimeGenerated, Computer, IpAddress, TargetUserName, SubjectUserName
+| order by TimeGenerated desc` },
+
+    // ── EXFIL ──────────────────────────────────────────────────────────────────
+    { type:"kql", cat:"exfil", mitre:"T1048.001", title:"DNS Tunneling Detection",
+      desc:"Detects unusually long DNS queries — typical of DNS tunnel tools like dnscat2 or iodine",
+      query:`DnsEvents
+| where TimeGenerated > ago(1h)
+| extend query_length = strlen(Name)
+| where query_length > 100
+| where Name !endswith ".windowsupdate.com"
+| summarize count(), avg_len=avg(query_length) by ClientIP, Name
+| where count_ > 10
+| order by avg_len desc` },
+
+    // ── RANSOMWARE ─────────────────────────────────────────────────────────────
+    { type:"kql", cat:"ransomware", mitre:"T1490", title:"Shadow Copy Deletion (Pre-Ransomware)",
+      desc:"THM SOC: Critical indicator — shadow copy deletion is step 1 of nearly every ransomware attack",
+      query:`SecurityEvent
+| where EventID == 4688
+| where CommandLine has_any(
+    "vssadmin delete shadows",
+    "wbadmin delete catalog",
+    "bcdedit /set recoveryenabled no",
+    "bcdedit /set bootstatuspolicy",
+    "wmic shadowcopy delete"
+    )
+| project TimeGenerated, Computer, Account, CommandLine
+| order by TimeGenerated desc` },
+
+    { type:"kql", cat:"ransomware", mitre:"T1486", title:"Mass File Extension Change (Encryption in Progress)",
+      desc:"Sysmon file events showing rapid mass file renames — ransomware encryption in progress",
+      query:`Event
+| where Source == "Microsoft-Windows-Sysmon"
+| where EventID in (11, 23)  // FileCreate, FileDelete
+| where EventData has_any(".locked",".encrypted",".crypt",".akira",".ghost",".wncry",".wnry")
+| summarize file_count=count() by bin(TimeGenerated, 1m), Computer
+| where file_count > 50
+| order by file_count desc` },
+
+    // ══ SPL (SPLUNK) ══════════════════════════════════════════════════════════
+    { type:"spl", cat:"process", mitre:"T1059.001", title:"PowerShell Encoded Commands (Splunk)",
+      desc:"THM SOC L1 — Splunk search for PowerShell -enc execution across endpoints",
+      query:`index=windows source="WinEventLog:Security" EventCode=4688
+| search CommandLine="*-enc*" OR CommandLine="*-EncodedCommand*" OR CommandLine="*-e *" 
+| where like(Process_Name,"%powershell%")
+| table _time, host, user, CommandLine, ParentProcessName
+| sort -_time` },
+
+    { type:"spl", cat:"auth", mitre:"T1110.003", title:"Password Spray (Splunk)",
+      desc:"THM SOC L1 — Detect accounts with many 4625 failures from single source IP",
+      query:`index=windows source="WinEventLog:Security" EventCode=4625
+| stats count AS failures, dc(Account) AS unique_accounts BY src_ip
+| where unique_accounts > 10 AND failures > 15
+| sort -unique_accounts
+| rename src_ip AS "Source IP", unique_accounts AS "Accounts Targeted"` },
+
+    { type:"spl", cat:"process", mitre:"T1218", title:"LOLBin Abuse (Splunk)",
+      desc:"THM SOC L1 — Detect known LOLBins executing with suspicious arguments",
+      query:`index=windows source="WinEventLog:Security" EventCode=4688
+| where (Process_Name="*certutil*" AND (CommandLine="*urlcache*" OR CommandLine="*http*"))
+    OR (Process_Name="*mshta*" AND (CommandLine="*http*" OR CommandLine="*vbscript*"))
+    OR (Process_Name="*regsvr32*" AND CommandLine="*scrobj.dll*")
+    OR (Process_Name="*bitsadmin*" AND CommandLine="*transfer*")
+| table _time, host, user, Process_Name, CommandLine, ParentProcessName
+| sort -_time` },
+
+    { type:"spl", cat:"lateral", mitre:"T1021.002", title:"PsExec Detection (Splunk)",
+      desc:"THM SOC L2 — Detect PsExec lateral movement via service installation events",
+      query:`index=windows source="WinEventLog:System" EventCode=7045
+| search ServiceName="PSEXESVC" OR ServiceFileName="*psexe*"
+| table _time, host, ServiceName, ServiceFileName, AccountName
+| sort -_time` },
+
+    { type:"spl", cat:"ransomware", mitre:"T1490", title:"Pre-Ransomware Indicators (Splunk)",
+      desc:"THM SOC — Detect shadow copy deletion and other ransomware prep commands",
+      query:`index=windows source="WinEventLog:Security" EventCode=4688
+| where CommandLine LIKE "%vssadmin%delete%shadows%" 
+    OR CommandLine LIKE "%wbadmin%delete%catalog%"
+    OR CommandLine LIKE "%bcdedit%recoveryenabled%no%"
+    OR CommandLine LIKE "%wmic%shadowcopy%delete%"
+| table _time, host, user, CommandLine
+| sort -_time` },
+
+    { type:"spl", cat:"auth", mitre:"T1558.003", title:"Kerberoasting (Splunk)",
+      desc:"THM SOC L2 — Kerberos service ticket with RC4 encryption (0x17) indicates Kerberoasting",
+      query:`index=windows source="WinEventLog:Security" EventCode=4769
+| where Ticket_Encryption_Type="0x17" 
+| where Service_Name!="*$"
+| stats count BY Account_Name, Client_Address, Service_Name
+| where count > 3
+| sort -count` },
+
+    { type:"spl", cat:"exfil", mitre:"T1041", title:"Large Outbound Transfer (Splunk)",
+      desc:"THM SOC — Detect endpoints with anomalous outbound data volume",
+      query:`index=network sourcetype=firewall action=allowed direction=outbound
+| stats sum(bytes_out) AS total_bytes BY src_ip, dest_ip
+| eval MB = round(total_bytes/1024/1024, 2)
+| where MB > 500
+| table src_ip, dest_ip, MB
+| sort -MB` },
+
+    // ══ ELK/ELASTIC ══════════════════════════════════════════════════════════
+    { type:"elk", cat:"process", mitre:"T1059.001", title:"PowerShell Encoded Commands (Elastic)",
+      desc:"ECS-based Elastic query for encoded PowerShell command execution",
+      query:`{
+  "query": {
+    "bool": {
+      "must": [
+        { "match": { "event.code": "4688" } },
+        { "wildcard": { "process.name": "*powershell*" } },
+        { "bool": {
+          "should": [
+            { "wildcard": { "process.command_line": "*-enc*" } },
+            { "wildcard": { "process.command_line": "*-EncodedCommand*" } }
+          ]
+        }}
+      ]
+    }
+  }
+}` },
+
+    { type:"elk", cat:"auth", mitre:"T1110.003", title:"Brute Force / Password Spray (Elastic)",
+      desc:"Elastic aggregation to find password spray — many failed logins from one IP",
+      query:`{
+  "query": { "match": { "event.code": "4625" } },
+  "aggs": {
+    "by_ip": {
+      "terms": { "field": "source.ip", "size": 20 },
+      "aggs": {
+        "unique_users": { "cardinality": { "field": "user.name" } }
+      }
+    }
+  }
+}` },
+
+    { type:"elk", cat:"ransomware", mitre:"T1490", title:"Shadow Copy Deletion (Elastic)",
+      desc:"Elastic query detecting vssadmin/bcdedit shadow copy and recovery deletion",
+      query:`{
+  "query": {
+    "bool": {
+      "must": [{ "match": { "event.code": "4688" } }],
+      "should": [
+        { "match_phrase": { "process.command_line": "vssadmin delete shadows" } },
+        { "match_phrase": { "process.command_line": "bcdedit /set recoveryenabled no" } },
+        { "match_phrase": { "process.command_line": "wbadmin delete catalog" } }
+      ],
+      "minimum_should_match": 1
+    }
+  }
+}` },
+
+    // ══ SIGMA ════════════════════════════════════════════════════════════════
+    { type:"sigma", cat:"process", mitre:"T1059.001", title:"PowerShell Encoded Command (Sigma)",
+      desc:"Sigma rule for PowerShell -enc execution — converts to any SIEM",
+      query:`title: PowerShell Encoded Command Execution
+id: f62b9b8c-4c8e-4d16-9a72-e0b36a1e4e5a
+status: stable
+description: Detects PowerShell launched with encoded command flag to hide payload
+references:
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://tryhackme.com/room/soc1alerttriage
+author: HawkEye SOC
+date: 2025/01/01
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: '\\powershell.exe'
+    CommandLine|contains:
+      - '-enc '
+      - '-EncodedCommand'
+      - '-e '
+  condition: selection
+falsepositives:
+  - Legitimate administrative scripts (verify with change management)
+level: high
+tags:
+  - attack.execution
+  - attack.t1059.001` },
+
+    { type:"sigma", cat:"lateral", mitre:"T1021.002", title:"PsExec Remote Execution (Sigma)",
+      desc:"Sigma rule detecting PsExec service installation for lateral movement",
+      query:`title: PsExec Lateral Movement via Service Install
+id: a9edd50f-9cef-47c9-bde2-3c7f0bcf71b6
+status: stable
+description: Detects PsExec lateral movement via PSEXESVC service installation
+logsource:
+  product: windows
+  service: system
+detection:
+  selection:
+    EventID: 7045
+    ServiceName: 'PSEXESVC'
+  condition: selection
+level: high
+tags:
+  - attack.lateral_movement
+  - attack.t1021.002` },
+
+    { type:"sigma", cat:"auth", mitre:"T1558.003", title:"Kerberoasting (Sigma)",
+      desc:"Sigma rule for Kerberoasting via RC4-encrypted service ticket request",
+      query:`title: Kerberoasting Activity
+id: 3268b746-88d8-4cd3-bffc-30077d02c787
+status: stable
+description: Detects Kerberoasting - requesting service tickets with RC4 encryption
+logsource:
+  product: windows
+  service: security
+detection:
+  selection:
+    EventID: 4769
+    TicketEncryptionType: '0x17'
+  filter:
+    ServiceName|endswith: '$'
+  condition: selection and not filter
+falsepositives:
+  - Legacy systems requiring RC4 (document expected hosts)
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1558.003` },
+
+    { type:"sigma", cat:"ransomware", mitre:"T1490", title:"Shadow Copy Deletion (Sigma)",
+      desc:"Sigma rule for shadow copy deletion — critical ransomware pre-stage indicator",
+      query:`title: Shadow Copy Deletion via CMD
+id: c1e6f4c0-2a74-42d5-92a8-c47f4f8b79e0
+status: stable
+description: |
+  Detects deletion of volume shadow copies via vssadmin, wbadmin, or bcdedit.
+  This is a near-universal pre-ransomware step used by LockBit, Akira, Ghost, RansomHub.
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+      - 'vssadmin delete shadows'
+      - 'wbadmin delete catalog'
+      - 'bcdedit /set recoveryenabled no'
+      - 'bcdedit /set bootstatuspolicy ignoreallfailures'
+      - 'wmic shadowcopy delete'
+  condition: selection
+level: critical
+tags:
+  - attack.impact
+  - attack.t1490` },
+
+    { type:"sigma", cat:"persistence", mitre:"T1547.001", title:"Registry Run Key Persistence (Sigma)",
+      desc:"Sigma rule for registry Run key modification — malware persistence technique",
+      query:`title: Registry Run Key Persistence
+id: 97893e51-5ef2-4b4c-9577-7b3c9c5d6f4a
+status: stable
+description: Detects modification of registry autorun keys used for persistence
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains:
+      - '\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\'
+      - '\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce\\'
+      - '\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run\\'
+  filter:
+    Details|contains:
+      - 'C:\\Program Files'
+      - 'C:\\Windows\\System32'
+  condition: selection and not filter
+level: medium
+tags:
+  - attack.persistence
+  - attack.t1547.001` },
+  ];
+
+  // ── Render triage alert cards ─────────────────────────────────────────────
+  function renderTriageRef() {
+    const container = document.getElementById("triage-cards-container");
+    if (!container) return;
+    let activeFilter = "all";
+
+    function render(filter) {
+      const filtered = filter === "all" ? TRIAGE_ALERTS : TRIAGE_ALERTS.filter(a => a.cat === filter);
+      container.innerHTML = filtered.map((alert, idx) => {
+        const badges = alert.redflags.map(f =>
+          `<span style="font-size:9px;background:${alert.color}15;color:${alert.color};border:1px solid ${alert.color}30;padding:1px 6px;border-radius:8px;">${esc(f)}</span>`
+        ).join("");
+        const indicators = alert.indicators.map(ind => {
+          const sevColor = ind.sev==="critical"?"#ef4444":ind.sev==="high"?"#fbbf24":"#38bdf8";
+          return `<div class="triage-indicator">
+            <span class="ti-sev" style="background:${sevColor}15;color:${sevColor};border:1px solid ${sevColor}30;">${ind.sev}</span>
+            <span>${esc(ind.text)}</span>
+          </div>`;
+        }).join("");
+        const mitreTags = alert.mitre.map(t =>
+          `<a href="https://attack.mitre.org/techniques/${t.replace(".","/")}" target="_blank" style="color:#38bdf8;font-size:10px;font-weight:700;">${esc(t)}</a>`
+        ).join(" ");
+        return `<div class="triage-card" id="triage-card-${idx}">
+          <div class="triage-card-head" onclick="this.parentElement.classList.toggle('open')">
+            <span style="font-size:16px;flex-shrink:0;">${alert.color==="#7c3aed"?"💀":alert.sev==="critical"?"🚨":"⚠️"}</span>
+            <div style="flex:1;">
+              <div class="triage-card-title">${esc(alert.title)}</div>
+              <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">${badges}</div>
+            </div>
+            <span style="color:var(--muted);font-size:12px;">▸</span>
+          </div>
+          <div class="triage-card-body">
+            ${indicators}
+            <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              <span style="font-size:9.5px;color:var(--muted);font-weight:700;">MITRE:</span>
+              ${mitreTags}
+            </div>
+            <div style="margin-top:6px;padding:6px 8px;background:rgba(56,189,248,0.05);border-radius:6px;font-size:11px;color:#93c5fd;">
+              🔎 ${esc(alert.pivot)}
+            </div>
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    render("all");
+    document.querySelectorAll(".triage-filter-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".triage-filter-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeFilter = btn.dataset.cat;
+        render(activeFilter);
+      };
+    });
+  }
+
+  // ── Render SOC query library ──────────────────────────────────────────────
+  function renderSOCQueries() {
+    const container = document.getElementById("soc-query-container");
+    if (!container) return;
+    let activeType = "kql";
+    let activeCat  = "all";
+
+    function render() {
+      const filtered = SOC_QUERIES.filter(q =>
+        q.type === activeType && (activeCat === "all" || q.cat === activeCat)
+      );
+      container.innerHTML = filtered.map((q, idx) => {
+        const qid = `sq-${idx}-${activeType}`;
+        return `<div class="soc-query-card">
+          <div class="soc-query-head">
+            <div style="flex:1;">
+              <div class="soc-query-title">${esc(q.title)}</div>
+            </div>
+            <span class="soc-query-mitre">${esc(q.mitre)}</span>
+            <a href="https://attack.mitre.org/techniques/${q.mitre.replace(".","/")}" target="_blank"
+               style="font-size:9px;color:#38bdf8;margin-left:6px;">↗</a>
+          </div>
+          <div class="soc-query-body">
+            <div class="soc-query-desc">${esc(q.desc)}</div>
+            <div class="soc-query-code" id="${qid}">${esc(q.query)}<button class="soc-copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('${qid}').innerText.slice(0,-4)).then(()=>{this.textContent='✅';setTimeout(()=>this.textContent='Copy',1200)})">Copy</button></div>
+          </div>
+        </div>`;
+      }).join("");
+      if (!filtered.length) container.innerHTML = '<div style="padding:12px;color:var(--muted);font-size:12px;">No queries for this combination — switch query type or category.</div>';
+    }
+
+    render();
+    document.querySelectorAll(".soc-qry-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".soc-qry-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeType = btn.dataset.qtype;
+        render();
+      };
+    });
+    document.querySelectorAll(".soc-qry-cat").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".soc-qry-cat").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeCat = btn.dataset.qcat;
+        render();
+      };
+    });
+  }
+
+  // ── Wire up on tab switch ──────────────────────────────────────────────────
+  (function initTriageAndQueries() {
+    // Initialize when utils tab is first opened
+    document.querySelectorAll('.tab-btn[data-tab="utils"]').forEach(btn => {
+      btn.addEventListener("click", () => {
+        setTimeout(() => { renderTriageRef(); renderSOCQueries(); }, 50);
+      });
+    });
+    // Also initialize on load if already on utils
+    if (window.location.hash === "#utils") {
+      setTimeout(() => { renderTriageRef(); renderSOCQueries(); }, 200);
+    }
+  })();
+
+
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // OSINT INVESTIGATION GUIDE + ALERT PLAYBOOKS
+  // ══════════════════════════════════════════════════════════════════════════
+
+  // ── Helper: build collapsible guide block ─────────────────────────────────
+  function guideBlock(icon, title, steps, tip="", warn="", tools=[]) {
+    const stepHtml = steps.map((s,i) => {
+      const isWarn = s.startsWith("⚠");
+      const color  = isWarn ? "#fbbf24" : "#38bdf8";
+      return `<div class="guide-step">
+        <div class="guide-step-num" style="background:${color}15;color:${color};">${i+1}</div>
+        <div>${esc(s)}</div>
+      </div>`;
+    }).join("");
+    const toolHtml = tools.length
+      ? `<div class="guide-tool-list">${tools.map(t=>`<span class="guide-tool-pill">${esc(t)}</span>`).join("")}</div>` : "";
+    const tipHtml  = tip  ? `<div class="guide-tip">💡 ${esc(tip)}</div>`   : "";
+    const warnHtml = warn ? `<div class="guide-warn">⚠️ ${esc(warn)}</div>` : "";
+    return `<div class="guide-block">
+      <div class="guide-block-head" onclick="this.parentElement.classList.toggle('open')">
+        <span>${icon}</span><span>${esc(title)}</span><span style="margin-left:auto;color:var(--muted);">▸</span>
+      </div>
+      <div class="guide-block-body">${stepHtml}${toolHtml}${tipHtml}${warnHtml}</div>
+    </div>`;
+  }
+
+  // ── Helper: build playbook phase block ────────────────────────────────────
+  function pbPhase(num, color, title, time, actions, escalate="") {
+    const actionHtml = actions.map(a => `<div class="pb-action">
+      <span class="pb-action-icon">${a.icon||"▸"}</span>
+      <div><strong style="color:var(--text);">${esc(a.title)}</strong> — <span style="color:var(--muted);">${esc(a.detail)}</span></div>
+    </div>`).join("");
+    const escHtml = escalate ? `<div class="pb-escalate">🚨 <strong>Escalate if:</strong> ${esc(escalate)}</div>` : "";
+    return `<div class="pb-phase">
+      <div class="pb-phase-head" onclick="this.parentElement.classList.toggle('open')">
+        <div class="pb-phase-num" style="background:${color}20;color:${color};">${num}</div>
+        <div class="pb-phase-title">${esc(title)}</div>
+        <div class="pb-phase-time">${esc(time)}</div>
+        <span style="color:var(--muted);margin-left:6px;">▸</span>
+      </div>
+      <div class="pb-phase-body">${actionHtml}${escHtml}</div>
+    </div>`;
+  }
+
+  // ── OSINT Guide data ──────────────────────────────────────────────────────
+  const OSINT_GUIDE = {
+    methodology: () => `<div class="guide-section">
+      ${guideBlock("🎯","OSINT Investigation Framework (OODA + PIAT)", [
+        "OBSERVE — Gather raw data: what IOC/subject do you have? IP, domain, email, hash, username, phone, image?",
+        "ORIENT — Classify the subject and determine which toolchains apply (see sections below)",
+        "DECIDE — Prioritize which pivot gives the most context: passive first, active last",
+        "ACT — Execute queries, document every finding with timestamp, source, and confidence level",
+        "Then loop: each finding creates new IOCs to investigate (pivot chains)",
+      ], "Always start with passive OSINT (no direct contact with target infrastructure) before moving to active techniques.", "Never access the actual malicious URL/IP directly from your work machine — use sandboxed environments or purpose-built OSINT VMs.")}
+      ${guideBlock("🔗","Pivot Chain — IOC Enrichment Flow",[
+        "Start IOC → VirusTotal → get related domains/IPs/hashes → pivot each to next tool",
+        "IP → Shodan/Censys (open ports, services, cert data) → extract SSL cert serial → find other IPs with same cert",
+        "Domain → Passive DNS (SecurityTrails) → historical IPs → pivot IPs to find other domains on same infra",
+        "Domain → WHOIS → registrant email → search email in other WHOIS records → find attacker's full domain portfolio",
+        "Hash → VT/MalwareBazaar → extract dropped files → analyze each → get C2 domains from config",
+        "C2 domain → RiskIQ/DNSDB → find IP history → pivot to all domains ever hosted on that IP",
+        "SSL Certificate → crt.sh → find all domains sharing the cert → cluster attacker infrastructure",
+      ], "This chain approach (aka 'diamond model pivoting') can uncover an entire threat actor's infrastructure from a single IOC.", "",[
+        "VirusTotal","SecurityTrails","Shodan","Censys","crt.sh","RiskIQ PassiveTotal","DNSDB","URLScan","Maltego"
+      ])}
+      ${guideBlock("📊","Confidence Scoring Your Findings",[
+        "HIGH confidence — Direct technical evidence: hash match, SSL cert match, WHOIS exact match, known C2 framework sig",
+        "MEDIUM confidence — Circumstantial: shared infrastructure, similar TTP pattern, same registrar/ASN cluster",
+        "LOW confidence — Assumptions: timing correlation, similar naming pattern, same country of origin",
+        "Always document: Source URL, date retrieved, confidence level, and whether data could be spoofed",
+        "⚠ Lookalike domains can be registered by defenders, researchers, or sinkhole operators — verify before attributing",
+      ], "In reports, always state confidence level. 'Associated with' ≠ 'attributed to'. Use precise language.", "")}
+      ${guideBlock("🗂️","Documentation Standards",[
+        "Record every query with: timestamp (UTC), tool used, query string, result summary, screenshot/export",
+        "Use the Case Manager tab to track all IOCs, findings, and pivot chains in one place",
+        "Tag IOCs with status: CONFIRMED / INVESTIGATING / FALSE_POSITIVE / SINKHOLED / EXPIRED",
+        "Note TTPs using MITRE ATT&CK technique IDs — enables pattern matching across incidents",
+        "Maintain chain of custody: note WHO collected evidence, WHEN, HOW, and store securely",
+        "Export evidence before it expires: Shodan scans, URLScan results, WHOIS records change over time",
+      ], "Use the Alert Write-up tab to generate consistent, shareable investigation reports.", "")}
+    </div>`,
+
+    ioc_enrichment: () => `<div class="guide-section">
+      ${guideBlock("🌐","IP Address — Full Enrichment Flow",[
+        "Step 1 — Reputation: VirusTotal → AbuseIPDB (abuse score) → GreyNoise (scanning/internet noise vs targeted)",
+        "Step 2 — Context: Shodan/Censys → what services run on this IP? Open ports reveal actor intent (C2 port 50050?)",
+        "Step 3 — Geolocation + ASN: IPInfo → is this a VPN/hosting/Tor exit? Spur.us for proxy detection",
+        "Step 4 — Passive DNS: SecurityTrails/RiskIQ → what domains has this IP hosted? Find attacker's other infrastructure",
+        "Step 5 — Threat feeds: OTX → ThreatFox → Pulsedive (explore/?q=ip=) → is it in active threat intelligence?",
+        "Step 6 — Historical: Wayback Machine → any archived content from this IP? BGP.HE.NET → netblock history",
+        "Step 7 — Correlation: Cross-reference across ALL feeds — one source is a hint, three is a finding",
+      ], "GreyNoise 'Riot' tag = known safe IP (Google, Cloudflare, etc.) — reduces false positives dramatically.", "A clean VT score means NOTHING for IPs — many C2s use clean IPs. Check GreyNoise + PassiveDNS.", [
+        "VirusTotal","AbuseIPDB","GreyNoise","Shodan","Censys","SecurityTrails","Spur.us","OTX","ThreatFox","Pulsedive"
+      ])}
+      ${guideBlock("🔗","Domain — Full Enrichment Flow",[
+        "Step 1 — Age check: WHOIS creation date — domains <30 days old used for attacks are HIGH risk",
+        "Step 2 — Lookalike analysis: compare to legitimate brand — paypa1.com vs paypal.com (typosquatting)",
+        "Step 3 — DNS records: MXToolbox → check SPF/DKIM/DMARC (misconfigured = phishing infra)",
+        "Step 4 — Certificate: crt.sh → view SSL cert history, related domains on same cert (SAN fields)",
+        "Step 5 — Content: URLScan.io → screenshot + tech stack + JS resources loaded + outbound requests",
+        "Step 6 — Passive DNS: SecurityTrails → IP history → cluster with other domains on same IP",
+        "Step 7 — Categorization: Web Check (web-check.xyz) → WHOIS, DNS, tech, security headers in one view",
+        "Step 8 — Threat intel: VT + OTX + ThreatFox + Pulsedive explore/?q=ssl.domain=",
+        "Step 9 — Subdomain enum: crt.sh wildcard (%.domain.com) → find attack surface",
+      ], "Always check: is this domain a SINKHOLE? Sinkholed domains still have malware detections but are now benign.", "",[
+        "WHOIS","crt.sh","URLScan","MXToolbox","SecurityTrails","web-check.xyz","VT","OTX","Pulsedive","RapidDNS"
+      ])}
+      ${guideBlock("📁","File Hash — Full Enrichment Flow",[
+        "Step 1 — VT scan: check detection ratio, first/last submission dates, behavioral sandbox reports",
+        "Step 2 — TAGS: VT family tags (e.g. 'trojan.cobalt-strike', 'ransomware.lockbit') → confirm malware family",
+        "Step 3 — Behavior: VT sandbox → network IOCs (C2 IPs/domains contacted), registry changes, persistence",
+        "Step 4 — Sandbox: Hybrid Analysis / Any.run / FileScan.io → live execution trace, dropped files, MITRE ATT&CK map",
+        "Step 5 — UnpacMe / CAPE Sandbox → if packed, extract config and embedded C2 addresses",
+        "Step 6 — MalwareBazaar → download sample safely, check tags, associated campaign",
+        "Step 7 — Malpedia → identify malware family → get full TTP documentation for that family",
+        "Step 8 — Extract IOCs from sandbox report → feed new C2 IPs/domains back into IP/Domain enrichment",
+      ], "If VT shows 0 detections but behavior is suspicious: submit to sandbox, check PE metadata (compile time, imports, strings).", "NEVER run malware on your work machine. Use Any.run, Hybrid Analysis, or an isolated VM.", [
+        "VirusTotal","Hybrid Analysis","Any.run","FileScan.io","UnpacMe","CAPE Sandbox","MalwareBazaar","Malpedia"
+      ])}
+      ${guideBlock("📧","Email Address — Full Enrichment Flow",[
+        "Step 1 — Verify: Hunter.io (is address real/deliverable?) + EmailRep (reputation score)",
+        "Step 2 — Breach check: HaveIBeenPwned → dehashed.com → BreachDirectory → what passwords leaked?",
+        "Step 3 — Social footprint: Epieos → reverse email to find social accounts, Google accounts linked",
+        "Step 4 — Username extraction: extract part before @ → run through Username OSINT (see Username tab)",
+        "Step 5 — Domain analysis: analyze the domain part → see Domain enrichment above",
+        "Step 6 — OSINT search: Google dork: \"email@domain.com\" to find forum posts, registrations, data leaks",
+        "Step 7 — IntelX/Phonebook.cz: search dark web and paste sites for this email",
+        "Step 8 — WHOIS pivot: if email found in historical WHOIS records → find all domains ever registered with it",
+      ], "Epieos can reveal real name, Google ID, and linked social accounts from an email alone.", "Use a dedicated OSINT browser profile or Tor when searching — some sites log and alert on searches.", [
+        "Hunter.io","EmailRep","HaveIBeenPwned","Epieos","IntelX","dehashed","Phonebook.cz","Google"
+      ])}
+    </div>`,
+
+    person: () => `<div class="guide-section">
+      ${guideBlock("👤","Person OSINT — Building a Subject Profile",[
+        "NEVER skip consent/legal check — person OSINT legality varies by jurisdiction and purpose",
+        "Start with full name + known location → Google dork: '\"firstname lastname\" site:linkedin.com'",
+        "Username pivot: find likely usernames (firstname.lastname, fl_lastname) → Maigret/Sherlock/WhatsMyName",
+        "Email pivot: search '\"firstname lastname\" @company.com' → then run Email enrichment above",
+        "Phone number (if known): Truecaller/sync.me → reverse lookup → social accounts",
+        "LinkedIn: company history, connections, endorsements reveal role and access level",
+        "Government records: court records (PACER), business registrations, property records (public)",
+        "Image reverse search: upload photo to Google Images + TinEye + Yandex → find other profiles using same photo",
+      ], "Yandex reverse image search often outperforms Google for finding social media profiles from a photo.", "Do NOT contact the subject, access their private accounts, or use data obtained through illegal means. Document legal basis for investigation.", [
+        "Google","LinkedIn","Maigret","Sherlock","WhatsMyName","Epieos","TinEye","Yandex Images","Spokeo","BeenVerified"
+      ])}
+      ${guideBlock("🖼️","Reverse Image Search — Identifying Fake Profiles / Sock Puppets",[
+        "Download the profile photo and run through: Google Images, Yandex Images, TinEye, Bing Visual Search",
+        "If image appears on stock sites (Shutterstock, Getty) → likely fake/sock puppet profile",
+        "Check image metadata: ExifTool → creation date, GPS coordinates, camera model (if not stripped)",
+        "Look for image manipulation signs: different backgrounds in 'photos', inconsistent lighting",
+        "FaceCheck.id or PimEyes → face recognition search across internet (use ethically and legally)",
+        "Check if same photo used across multiple profiles with different names → coordinated inauthentic behavior",
+        "Zoom into background objects in photos → identify location, time period, context",
+      ], "Metadata can survive even if the image looks clean. Always check EXIF before stripping.", "Face recognition OSINT tools are powerful — only use in authorized investigations.", [
+        "Google Images","Yandex Images","TinEye","ExifTool","PimEyes","FaceCheck.id","Jeffrey's Exif Viewer"
+      ])}
+    </div>`,
+
+    org: () => `<div class="guide-section">
+      ${guideBlock("🏢","Organization/Company OSINT",[
+        "Step 1 — Corporate identity: LinkedIn company page → employee count, tech stack from job postings, key personnel",
+        "Step 2 — Domain portfolio: WHOIS registrant email → search all domains with same email → find subsidiaries/shadow IT",
+        "Step 3 — Certificate transparency: crt.sh → enumerate ALL subdomains, find forgotten/unpatched systems",
+        "Step 4 — Attack surface: Shodan/Censys → find ALL their internet-facing systems by ASN or org name",
+        "Step 5 — Technology stack: BuiltWith/Wappalyzer → what tech does the org use? → find known CVEs for those versions",
+        "Step 6 — Job postings: LinkedIn Jobs → tech stack reveals security tools in use (EDR, SIEM, WAF brands)",
+        "Step 7 — Data leaks: IntelX → have their domains appeared in breach data or paste sites?",
+        "Step 8 — Financial/legal: Companies House (UK), SEC EDGAR (US), OpenCorporates → officers, filings, subsidiaries",
+      ], "Job postings often reveal exactly what security tools an org uses — attackers exploit this for targeted attacks.", "",[
+        "LinkedIn","Shodan","Censys","crt.sh","BuiltWith","IntelX","WHOIS","SEC EDGAR","OpenCorporates"
+      ])}
+      ${guideBlock("🛰️","Attack Surface Mapping (Org-wide)",[
+        "1. Get all IP ranges: Shodan 'org:\"Company Name\"' → BGP.HE.NET → ARIN WHOIS",
+        "2. Subdomain enumeration: crt.sh + Subfinder + SecurityTrails → build complete asset list",
+        "3. Port/service discovery: Shodan/Censys → identify exposed RDP, VPN, mail, dev environments",
+        "4. Technology fingerprinting: Shodan banners + BuiltWith → version information → map to CVEs",
+        "5. Cloud assets: check S3 bucket naming patterns (companyname-backup, companyname-dev), Azure blobs",
+        "6. Email security: MXToolbox → SPF/DKIM/DMARC gaps indicate phishable domains",
+        "7. Certificate monitoring: set alerts on crt.sh for new certs on target domain",
+        "8. Paste/leak monitoring: IntelX + Have I Been Pwned domain search → credential exposure",
+      ], "Many breaches start with forgotten dev subdomains or misconfigured cloud storage found via these methods.", "",[
+        "Shodan","Censys","crt.sh","Subfinder","SecurityTrails","BGP.HE.NET","MXToolbox","ARIN","BuiltWith"
+      ])}
+    </div>`,
+
+    social: () => `<div class="guide-section">
+      ${guideBlock("📱","Social Media OSINT — Platform Guide",[
+        "Twitter/X: advanced search (site:x.com/search) → search by keyword + date range + geolocation",
+        "Twitter/X: nitter.poast.org (working Nitter mirror) → search without account, archived tweets",
+        "LinkedIn: Google dork: 'site:linkedin.com/in \"company name\" \"job title\"' to bypass login wall",
+        "Instagram: imginn.com / picuki.com → view profiles without account, download stories/posts",
+        "TikTok: tikhub.io → search by username or hashtag, export video metadata",
+        "Reddit: Pushshift (via Arctic Shift) → deleted posts/comments recovery, user post history",
+        "Facebook: Graph search (still works for public pages): 'facebook.com/search/top?q=keyword'",
+        "Telegram: @username.t.me → public channels/groups visible without account",
+        "Discord: disboard.org → find public servers, search by keyword",
+      ], "Combine multiple platforms — a suspect may use the same username, avatar, or writing style across all of them.", "Use a dedicated OSINT browser with no personal logins. Some platforms ban accounts used for bulk searching.", [
+        "X/Twitter","LinkedIn","Sherlock","Maigret","WhatsMyName","Instagram","Pushshift","Telegram"
+      ])}
+      ${guideBlock("🔍","Username OSINT — Across 300+ Sites",[
+        "Run username through: Sherlock (CLI), Maigret (CLI), WhatsMyName.app (web UI)",
+        "Pivot: username → email guesses (username@gmail.com, username@hotmail.com) → run HaveIBeenPwned",
+        "Check variations: username, username123, _username, username_, x_username_x",
+        "Gaming platforms: Steam (steamid.io), Xbox, PSN → real names sometimes visible in friend lists",
+        "Code platforms: GitHub, GitLab → check commits for real name/email in git config",
+        "GitHub OSINT: search commits: 'author-email:suspect@email.com' → find related repos and orgs",
+        "Forum history: look for old posts → people reveal personal info over time",
+      ], "GitHub is goldmine — devs often commit from personal email, revealing real identity and other projects.", "",[
+        "Sherlock","Maigret","WhatsMyName","GitHub","Namechk","SocialSearcher","Pipl"
+      ])}
+    </div>`,
+
+    threat_actor: () => `<div class="guide-section">
+      ${guideBlock("🎭","Threat Actor Attribution — Framework",[
+        "Step 1 — TTP mapping: map all observed techniques to MITRE ATT&CK → what groups use this exact combo?",
+        "Step 2 — Tool signature: identify specific tools/malware → check Malpedia for known users of that malware",
+        "Step 3 — Infrastructure clustering: are IPs/domains registered with same registrar, same ASN, same IP range?",
+        "Step 4 — Code similarity: CAPE Sandbox / Intezer → code reuse analysis → link to known malware families",
+        "Step 5 — Victimology: who else was targeted? Sector, geography, size → matches known actor targeting profile?",
+        "Step 6 — CTI feeds: Mandiant, CrowdStrike, Recorded Future → search actor names against your IOCs",
+        "Step 7 — MISP/OTX/ThreatFox → look up your IOCs → see if already attributed to known group",
+        "⚠ Attribution is hard — never attribute based on single indicator. Nation-state actors deliberately plant false flags.",
+      ], "MITRE ATT&CK Navigator: plot your observed TTPs as a heat map → visually compare to known actor profiles.", "False flag operations are common. Sophisticated actors use stolen certs, compromised infra, and borrowed tools.", [
+        "MITRE ATT&CK","Malpedia","Intezer","OTX","ThreatFox","MISP","Mandiant","Recorded Future","VirusTotal"
+      ])}
+      ${guideBlock("🏴","Active Threat Groups (2024-2025)",[
+        "RansomHub — Most active RaaS 2024-2025. Uses EDR killers (AuKill), Cobalt Strike, targets ESXi. CISA advisory AA24-242A",
+        "Scattered Spider (UNC3944) — Social engineering masters: vishing, SIM swap, MFA fatigue. Targets tech/hospitality. Young English-speaking actors.",
+        "Volt Typhoon (China) — LOLBin-only, zero malware, targets critical infra, long dwell time (300+ days avg). CISA AA24-038A",
+        "Salt Typhoon (China) — Telecom specialist, compromised 9 major US carriers. Targets lawful intercept systems.",
+        "Lazarus Group (NK) — Financial theft + supply chain. Active macOS malware campaigns, fake job interviews.",
+        "APT29/Cozy Bear (Russia) — Cloud-focused attacks, OAuth token theft, Teams phishing, password spray against Entra ID.",
+        "Black Basta — IT helpdesk vishing, Teams-based initial access, Qakbot successor. Uses ScreenConnect/AnyDesk.",
+        "Cl0p — MOVEit, GoAnywhere exploitation. Data exfil only (no encryption). Mass extortion campaigns.",
+      ], "For any incident, first check if your victim sector/region matches known active campaigns. CISA advisories are free and current.", "",[
+        "MITRE ATT&CK","CISA Advisories","Mandiant","CrowdStrike","Recorded Future","Malpedia"
+      ])}
+    </div>`,
+
+    geoint: () => `<div class="guide-section">
+      ${guideBlock("🗺️","GEOINT — Geolocation & Image Analysis",[
+        "Technique 1 — Sun angle analysis: shadow direction + length reveals time of day and latitude range",
+        "Technique 2 — Vegetation & terrain: identify plant species, soil color, terrain type → narrow to region",
+        "Technique 3 — Architecture: building style, roof type, road markings, power line design → identify country",
+        "Technique 4 — Language clues: signs, billboards, license plates visible in background",
+        "Technique 5 — Google Street View verification: drop pin at suspected location → compare with image",
+        "Technique 6 — Satellite imagery: Google Earth historical → verify if location matches date claimed",
+        "Technique 7 — GeoGuessr methodology: start broad (continent) → narrow by landmarks → confirm with maps",
+        "Technique 8 — IP geolocation: MaxMind/IPInfo → cross-reference with claimed location in logs",
+      ], "Bellingcat OSINT Guide and GeoHints.com are excellent references for geolocation techniques.", "GPS metadata in images (EXIF) may be stripped. Look for visual clues instead of relying on metadata alone.", [
+        "Google Maps","Google Earth","Google Street View","Yandex Maps","Bing Maps","GeoHints","SunCalc","GeoSpy"
+      ])}
+      ${guideBlock("📍","IP Geolocation — Correlation Technique",[
+        "Use multiple sources — MaxMind, IPInfo, ip-api.com often disagree. Take the consensus.",
+        "VPN/Tor/Proxy detection: Spur.us → most accurate for identifying anonymization infrastructure",
+        "Hosting vs residential: ASN ownership reveals if IP is cloud (AWS/Azure/DO) vs ISP residential",
+        "Cross-reference with authentication logs: same IP, different user → shared infra or VPN exit",
+        "Impossible travel: user logged in from NYC at 9am, then Paris at 10am → account compromised",
+        "Corporate egress: many users behind same IP → single egress NAT. Don't block without checking",
+      ], "Many organizations NAT all employees through 1-2 IPs. An abuse report on a corporate IP may affect all employees.", "",[
+        "IPInfo","MaxMind","Spur.us","ip-api.com","AbuseIPDB","RIPE Stat"
+      ])}
+    </div>`,
+
+    darkweb: () => `<div class="guide-section">
+      ${guideBlock("🌑","Dark Web OSINT — Safe Investigation Guide",[
+        "NEVER access dark web from work machine or personal device. Use dedicated OSINT VM (Tails, Whonix, or hardened Kali).",
+        "Use Tor Browser in dedicated isolated VM. No personal accounts, no JavaScript if possible.",
+        "Clearnet alternatives for dark web intel (safer): IntelX.io, DarkSearch.io, Ahmia.fi (Tor search engine via clearnet)",
+        "Ransomware gang leak sites: many are indexed by DarkFeed, RansomLook.io (clearnet aggregators)",
+        "Paste sites: search Pastebin, Ghostbin, GitHub Gist for leaked credentials/data referencing your org",
+        "Breach data: IntelX has indexed most major breaches. Search email, domain, or IP.",
+        "Credential monitoring: HaveIBeenPwned Enterprise alerts + IntelX monitoring for your domains",
+        "⚠ Screenshots only — never download files from dark web to your investigation machine",
+      ], "RansomLook.io and RansomWatch.org aggregate ransomware group leak sites — check if your org is listed without visiting .onion sites.", "Viewing content on dark web may have legal implications in some jurisdictions. Get authorization before investigating.", [
+        "IntelX.io","DarkSearch.io","Ahmia.fi","RansomLook.io","RansomWatch","HaveIBeenPwned","Pastebin","Tails OS"
+      ])}
+      ${guideBlock("💰","Cryptocurrency Tracing",[
+        "Bitcoin addresses in ransom notes → trace on Blockchain.com or Blockchair.com",
+        "Wallet clustering: Chainalysis / Elliptic (commercial) → identify exchanges receiving funds",
+        "Free tracing: Breadcrumbs.app → visual transaction graph for Bitcoin/ETH",
+        "Monero (XMR) is NOT traceable with public tools — used by most ransomware groups",
+        "If BTC paid: check receiving wallet's transaction history → identify if funds moved to exchange (KYC required there)",
+        "Report to law enforcement: FBI IC3, Secret Service, FinCEN for financial cybercrime",
+        "Check: OFAC sanctions list — paying some ransomware groups is ILLEGAL in the US",
+      ], "Even if you can trace Bitcoin, recovery is rare. Law enforcement has better tools — always report to FBI/IC3.", "Paying ransomware to OFAC-sanctioned groups (e.g., Lazarus Group) is illegal in the US regardless of business impact.", [
+        "Blockchain.com","Blockchair","Breadcrumbs.app","Chainalysis","OFAC List","FBI IC3"
+      ])}
+    </div>`,
+
+    opsec: () => `<div class="guide-section">
+      ${guideBlock("🛡️","Analyst OPSEC — Protecting Yourself While Investigating",[
+        "Use a dedicated OSINT browser profile: Firefox with uBlock Origin, no personal logins, different user agent",
+        "Separate browser instances for each investigation — avoid cross-contamination of cookies/cache",
+        "Use a VPN or Tor for searches that could alert threat actors (checking their active infrastructure)",
+        "Never use your real email for account creation on OSINT platforms — use alias services (SimpleLogin, AnonAddy)",
+        "Sock puppet accounts for social media OSINT: create realistic-looking accounts that cannot be traced to you/org",
+        "VirtualBox/VMware snapshot: create dedicated OSINT VM, snapshot after setup, revert after each investigation",
+        "DNS over HTTPS: prevent your ISP from seeing your lookup queries while investigating malicious domains",
+        "Screenshot instead of downloading: never download files from untrusted sources to investigation machine",
+      ], "Threat actors monitor who accesses their infrastructure. A direct visit from your corporate IP tips them off.", "Social media platforms log searches. Sophisticated actors may see your OSINT activity if you are not careful.")}
+      ${guideBlock("🔬","Active vs Passive OSINT — Know the Difference",[
+        "PASSIVE: No direct contact with target infra. Safe, legal, undetectable. Examples: WHOIS, VirusTotal, passive DNS",
+        "SEMI-ACTIVE: Queries indexed public data that MAY log access. Examples: Shodan, Censys (they cached the scan)",
+        "ACTIVE: Direct contact with target. Examples: port scan, visiting the URL, DNS query to suspect server",
+        "⚠ Active OSINT on malicious infrastructure ALERTS the actor and may trigger incident cleanup",
+        "Always exhaust passive sources before going active",
+        "If you must go active: use isolated VM with VPN/Tor, no personal data on the machine",
+        "Document your methodology: passive first, then semi-active, then active only with authorization",
+      ], "For live malware C2s: use Any.run or Tria.ge (sandboxes) to interact — they proxy the connection safely.", "Some jurisdictions treat unauthorized port scanning or accessing systems as computer crimes. Get written authorization.")}
+    </div>`,
+  };
+
+  // ── Alert Playbooks ────────────────────────────────────────────────────────
+  const PLAYBOOKS = {
+    phishing: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.25);color:#fde68a;">
+        ⚡ Target: Triage within <strong style="margin:0 4px;">15 minutes</strong> of alert. Containment decision within <strong style="margin:0 4px;">30 minutes</strong>.
+      </div>
+      ${pbPhase(1,"#38bdf8","Initial Triage — Validate the Alert","0-5 min",[
+        {icon:"📧",title:"Open email in safe viewer",detail:"Use O365 Message Trace, Gmail Admin, or email gateway quarantine — NEVER open directly in email client"},
+        {icon:"🔍",title:"Check authentication headers",detail:"SPF / DKIM / DMARC result? All fail = strong phishing indicator. Analyze in Email Header Analyzer tab."},
+        {icon:"🌐",title:"Check sender domain age",detail:"WHOIS lookup on From: domain. <30 days old = extremely suspicious. Check on dom_whois + dom_dnslytics"},
+        {icon:"📊",title:"VirusTotal URL/domain check",detail:"Paste any URLs from email into VT + URLScan.io. Check links without visiting them."},
+        {icon:"👥",title:"Scope — who received it?",detail:"How many recipients? Was this targeted (1 person) or spray (hundreds)? Query email gateway logs."},
+      ], "Any user reports clicking the link or opening an attachment → immediately move to Malware Endpoint playbook")}
+      ${pbPhase(2,"#fbbf24","Enrichment — Understand the Threat","5-15 min",[
+        {icon:"🔬",title:"Full IOC extraction",detail:"Extract all URLs, domains, IPs, hashes from email and attachments. Run each through IOC tab."},
+        {icon:"📎",title:"Analyze attachments safely",detail:"Submit attachment to Any.run / Hybrid Analysis / Tria.ge — NEVER open locally. Look for macro execution, dropper behavior."},
+        {icon:"🔗",title:"Unroll redirect chains",detail:"Use url_redirect_checker to follow all redirects. Final destination often reveals phishing kit or malware host."},
+        {icon:"🎭",title:"Classify attack type",detail:"Credential harvesting (fake login page)? Malware delivery (attachment/link to EXE)? BEC (financial fraud)? QR phishing?"},
+        {icon:"📱",title:"Check for lookalike domain",detail:"Compare to legitimate brand. Search dom_criminalip + dom_ipqualityscore. Check certificate: real company cert on fake domain?"},
+      ], "")}
+      ${pbPhase(3,"#ef4444","Containment","15-30 min",[
+        {icon:"🚫",title:"Block sender and domain",detail:"Add to email gateway blocklist. Block domain at DNS/firewall layer. Do not just quarantine — block delivery entirely."},
+        {icon:"🧹",title:"Purge from all mailboxes",detail:"O365: New-ComplianceSearchAction -Purge. Google Workspace: Vault search + delete. Purge from ALL recipients, not just reporter."},
+        {icon:"🔒",title:"Revoke sessions if clicked",detail:"If any user clicked: force Azure AD/Okta session revoke. Require MFA re-enrollment. Check for new inbox rules created."},
+        {icon:"📣",title:"User notification",detail:"Notify all recipients: 'Do not click links in email from [sender]. Do not enter credentials if you did.'"},
+        {icon:"📋",title:"Block IOCs",detail:"Add all extracted IPs/domains to SIEM/EDR blocklist. Add file hashes to AV exclusion inversion (block list)."},
+      ], "User entered credentials → ATO (Account Takeover) playbook. User executed attachment → Malware Endpoint playbook.")}
+      ${pbPhase(4,"#34d399","Documentation & Closure","30-60 min",[
+        {icon:"📝",title:"Generate Alert Write-up",detail:"Use Alert Write-up tab. Include: sender, subject, recipients, IOCs, actions taken, users affected."},
+        {icon:"📊",title:"Tune detection rules",detail:"Add Sigma/KQL rule for this sender pattern, subject line pattern, or domain pattern if not already detected."},
+        {icon:"🎓",title:"User awareness note",detail:"If targeted phishing: brief the user on the attack. Add to monthly security awareness metrics."},
+        {icon:"📤",title:"Share IOCs",detail:"Submit to OTX community, ThreatFox, PhishTank. Share with ISAC if sector-relevant threat."},
+      ], "")}
+    </div>`,
+
+    malware: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.25);color:#fca5a5;">
+        🚨 Target: Contain within <strong style="margin:0 4px;">1 hour</strong>. Assume breach until proven otherwise.
+      </div>
+      ${pbPhase(1,"#ef4444","Immediate Triage","0-10 min",[
+        {icon:"⚠️",title:"What triggered the alert?",detail:"EDR detection? AV alert? SIEM rule? User report? Understand the detection source and confidence level."},
+        {icon:"💻",title:"Identify affected host(s)",detail:"Hostname, IP, user, business function. Is this a critical server, domain controller, or end-user workstation?"},
+        {icon:"⏰",title:"Establish timeline",detail:"When did the alert fire? When was the file first seen? Check event logs for activity 24-48h before."},
+        {icon:"🔍",title:"Hash the file",detail:"Get SHA256 of the suspect file. Run immediately: VirusTotal + MalwareBazaar + Hybrid Analysis."},
+        {icon:"🌐",title:"Check network activity",detail:"Is the host currently communicating with external IPs? Check firewall/proxy logs. Active C2 = urgent containment."},
+      ], "Active C2 connection detected = ISOLATE IMMEDIATELY without waiting for further analysis")}
+      ${pbPhase(2,"#f87171","Containment Decision","10-20 min",[
+        {icon:"🔌",title:"Isolate (if active threat)",detail:"Network isolation via EDR console (CrowdStrike/Defender/SentinelOne) or physical cable pull. Do NOT power off — volatile memory."},
+        {icon:"📸",title:"Preserve evidence first",detail:"Memory dump if possible (winpmem, Magnet RAM Capture). Export EDR telemetry. Snapshot VM before any remediation."},
+        {icon:"👤",title:"Disable compromised accounts",detail:"If malware ran as a specific user: disable account, revoke sessions, force password reset across all systems."},
+        {icon:"🔍",title:"Scope the blast radius",detail:"Did malware spread? Check network connections from host. Any lateral movement events in prior 6 hours?"},
+        {icon:"📋",title:"Block IOCs enterprise-wide",detail:"Add hash + C2 IPs/domains to EDR + SIEM + firewall immediately. Check all other endpoints for same file."},
+      ], "Malware on DC/file server/backup server = escalate to IR team immediately. Ransomware prep signs → Ransomware playbook.")}
+      ${pbPhase(3,"#fbbf24","Analysis","20-60 min",[
+        {icon:"🧪",title:"Sandbox analysis",detail:"Submit to Any.run / Hybrid Analysis. Document: dropped files, network connections, registry changes, processes spawned."},
+        {icon:"🗺️",title:"Map to MITRE ATT&CK",detail:"What techniques did this malware use? Map each behavior. Compare to known threat actor profiles."},
+        {icon:"🔗",title:"Pivot on C2 infrastructure",detail:"Take C2 IPs/domains from sandbox report → full IOC enrichment. Find actor's other infrastructure."},
+        {icon:"💉",title:"Check injection/persistence",detail:"Was code injected into another process? Any persistence mechanisms installed? Check registry, scheduled tasks, services."},
+      ], "")}
+      ${pbPhase(4,"#34d399","Remediation & Lessons Learned","1-4 hrs",[
+        {icon:"🧹",title:"Remediate affected host",detail:"Re-image if any doubt about persistence. If cleaning: remove malware, delete persistence, verify with EDR rescan."},
+        {icon:"🔐",title:"Credential rotation",detail:"Rotate ALL credentials that were present on the affected host. Assume they are all compromised."},
+        {icon:"📝",title:"Document root cause",detail:"How did the malware get in? Email? Web download? Removable media? USB? Software vulnerability?"},
+        {icon:"🛡️",title:"Close the initial access vector",detail:"Block the delivery method: patch the vuln, improve email filtering, add USB policy, restrict macro execution."},
+        {icon:"📤",title:"Share threat intel",detail:"Submit IOCs to ThreatFox, OTX. If novel malware: submit sample to MalwareBazaar, notify CERT/vendor."},
+      ], "")}
+    </div>`,
+
+    network: () => `<div class="pb-section">
+      ${pbPhase(1,"#38bdf8","Classify the Network Alert","0-5 min",[
+        {icon:"📡",title:"What type of alert?",detail:"C2 beaconing? Port scan? Exfiltration? Unusual protocol? Lateral movement? Determine the alert category first."},
+        {icon:"🔍",title:"Source and destination",detail:"Internal IP → External IP (C2/exfil) or Internal → Internal (lateral movement/scan)? Direction matters for priority."},
+        {icon:"📊",title:"Baseline comparison",detail:"Is this normal behavior for this host/user? Check 30-day baseline. First time this src IP connected to this dst?"},
+        {icon:"🌐",title:"Enrich destination IP",detail:"Run dst IP through: VirusTotal + AbuseIPDB + GreyNoise + Pulsedive. Is it known bad? Hosting? TOR exit?"},
+      ], "GreyNoise 'Riot=true' tag means destination is a known safe internet service — likely false positive.")}
+      ${pbPhase(2,"#fbbf24","Deep Enrichment","5-20 min",[
+        {icon:"⏱️",title:"Analyze connection pattern",detail:"Single connection or repeated? Regular intervals = beaconing. Check connection timestamps for jitter pattern."},
+        {icon:"📤",title:"Check data volume",detail:"Bytes transferred in/out. Large outbound with small inbound = potential exfiltration. Compare to peer hosts."},
+        {icon:"🔬",title:"Protocol analysis",detail:"HTTP on non-standard port? DNS queries with long subdomains? HTTPS to raw IP? All suspicious patterns."},
+        {icon:"💻",title:"Identify the process",detail:"Which process on the host is making this connection? EDR/Sysmon Event 3 (network connection) ties process to connection."},
+        {icon:"🔗",title:"Passive DNS pivot",detail:"What domain resolved to this IP? Check SecurityTrails. Has this IP hosted malware domains before?"},
+      ], "If process making connection is powershell.exe, cmd.exe, wscript.exe → this is critical, move to Malware Endpoint playbook.")}
+      ${pbPhase(3,"#ef4444","Containment","20-40 min",[
+        {icon:"🚫",title:"Block at firewall/proxy",detail:"Add dst IP to firewall deny list. If domain: DNS blocklist. Monitor for DNS rebinding to new IPs."},
+        {icon:"🔍",title:"Hunt across environment",detail:"Query SIEM/EDR: any other hosts connecting to same dst IP/domain in last 30 days? Scope the campaign."},
+        {icon:"📋",title:"Add to threat intel",detail:"Add confirmed malicious IPs/domains to SIEM watchlist for ongoing alerting. Tag in threat intel platform."},
+      ], "")}
+    </div>`,
+
+    account: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(167,139,250,0.1);border:1px solid rgba(167,139,250,0.25);color:#c4b5fd;">
+        🔑 Assume compromise until proven otherwise. Time is critical — attacker may be creating persistence.
+      </div>
+      ${pbPhase(1,"#a78bfa","Triage — Confirm Compromise","0-10 min",[
+        {icon:"🔍",title:"What triggered the alert?",detail:"Failed logins? Impossible travel? MFA push fatigue? Suspicious inbox rule? Unusual API activity?"},
+        {icon:"🌍",title:"Check login geography",detail:"Review Azure AD / Okta sign-in logs. New country? Unknown device? Outside business hours? VPN/Tor IP?"},
+        {icon:"📱",title:"Verify with user",detail:"Call the user (not email — may be compromised). Did THEY initiate this activity? Never ask via email."},
+        {icon:"📋",title:"Check for inbox rules",detail:"O365: Get-InboxRule -Mailbox user. Look for: forwarding to external, delete/move security emails, mark as read."},
+        {icon:"🔑",title:"Check MFA status",detail:"When was MFA last registered? New MFA device added recently? MFA method changed? These indicate ATO."},
+      ], "New MFA device registered + new inbox forwarding rule = confirmed ATO. Disable account immediately.")}
+      ${pbPhase(2,"#ef4444","Immediate Containment","10-20 min",[
+        {icon:"🔒",title:"Disable the account",detail:"Disable in AD/Entra/Okta. Do NOT just reset password — attacker may have persistence via OAuth token."},
+        {icon:"🚪",title:"Revoke ALL sessions",detail:"Azure AD: Revoke-AzureADUserAllRefreshToken. Okta: clear all sessions. This invalidates all active tokens."},
+        {icon:"🗑️",title:"Remove malicious inbox rules",detail:"Delete any forwarding or deletion rules created by attacker. Check all connected apps with mail access."},
+        {icon:"📧",title:"Check delegated access",detail:"Did attacker add delegate/shared mailbox access? Check Send As, Send On Behalf, Full Access permissions."},
+        {icon:"🔐",title:"Force password reset",detail:"Reset password and require MFA re-enrollment at next login. Check that user's other accounts use unique passwords."},
+      ], "If this is a privileged account (admin/service account): immediate IR escalation. Check for new accounts created by this user.")}
+      ${pbPhase(3,"#fbbf24","Damage Assessment","20-60 min",[
+        {icon:"📤",title:"Check email exfiltration",detail:"Review Unified Audit Log (UAL) for MailItemsAccessed, FileDownloaded, SearchQueryInitiated events during compromise window."},
+        {icon:"🔍",title:"OAuth app audit",detail:"Check consented OAuth apps: any new/unknown apps with mail.read, files.readwrite, or user.read.all permissions?"},
+        {icon:"🔀",title:"Check lateral movement",detail:"Did attacker access other systems using these credentials? Review authentication logs across all systems."},
+        {icon:"🗂️",title:"Data accessed",detail:"What data could they have seen? SharePoint, OneDrive, email, Teams messages — compile list for potential notification."},
+      ], "")}
+    </div>`,
+
+    ransomware: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(239,68,68,0.15);border:2px solid #ef4444;color:#fca5a5;">
+        💀 RANSOMWARE = MAJOR INCIDENT. Activate IR plan NOW. Every minute matters — attacker may still be in environment.
+      </div>
+      ${pbPhase(1,"#ef4444","IMMEDIATE — First 15 Minutes","0-15 min",[
+        {icon:"🚨",title:"Activate IR retainer",detail:"Call your IR vendor retainer immediately. Do not attempt to handle alone. Notify management NOW."},
+        {icon:"🔌",title:"Network isolation — patient zero first",detail:"Identify the first infected host and isolate via EDR or physical disconnect. Do NOT power off."},
+        {icon:"🗺️",title:"Map spread in real-time",detail:"Query EDR/SIEM: which other hosts have shadow copy deletion, mass file rename, or ransom note file creation in last 4 hours?"},
+        {icon:"🛑",title:"Stop backup jobs",detail:"Immediately pause all backup jobs. Ransomware specifically targets and encrypts backup systems. Verify backup server isolation."},
+        {icon:"📸",title:"Preserve evidence",detail:"Memory captures on infected hosts before any remediation. Export all security logs. Snapshot VMs immediately."},
+      ], "Do NOT negotiate with ransomware group without IR/legal counsel. Check OFAC sanctions — paying some groups is ILLEGAL.")}
+      ${pbPhase(2,"#f87171","Scope & Contain","15-60 min",[
+        {icon:"🔍",title:"Identify initial access vector",detail:"How did they get in? Check: phishing logs (48-72h before), VPN logins from new IPs, exploited internet-facing systems."},
+        {icon:"🔐",title:"Reset ALL credentials",detail:"Domain admin, service accounts, local admin. Assume all credentials on network are compromised via LSASS/DCSync."},
+        {icon:"🌐",title:"Block C2 infrastructure",detail:"Extract C2 from ransom note or sandbox analysis. Block at firewall + DNS. Monitor for re-infection attempts."},
+        {icon:"🗂️",title:"Identify data exfiltration",detail:"Check: large outbound transfers in prior 24-48h. Mega, cloud storage, FTP. Double extortion = data already stolen."},
+        {icon:"💻",title:"Identify attacker tools left behind",detail:"Cobalt Strike beacons, webshells, scheduled tasks, new admin accounts — ALL must be found before recovery."},
+      ], "If encryption is still in progress: pull network cables across the segment. Speed of isolation determines how many files are lost.")}
+      ${pbPhase(3,"#fbbf24","Recovery Planning","1-72 hrs",[
+        {icon:"💾",title:"Assess backup viability",detail:"Are backups encrypted? Check air-gapped backups. Identify last clean backup point. Recovery time estimation."},
+        {icon:"🔎",title:"Verify attacker eviction",detail:"Before recovery: confirm attacker has NO persistence. Full EDR sweep of all hosts. New accounts, tasks, services."},
+        {icon:"🏗️",title:"Rebuild critical systems",detail:"Re-image affected hosts from known-good image. Restore from clean backup — verify file integrity before restore."},
+        {icon:"📋",title:"Legal and regulatory",detail:"Data exfiltration? Report to: CISA (critical infra), FBI IC3, state AG, GDPR/HIPAA/PCI notification requirements."},
+      ], "")}
+    </div>`,
+
+    insider: () => `<div class="pb-section">
+      ${pbPhase(1,"#f59e0b","Validate Without Alerting Subject","0-15 min",[
+        {icon:"🤫",title:"Strict need-to-know",detail:"Only involve HR, Legal, direct manager, and SOC lead. Do NOT alert the subject or their peers."},
+        {icon:"📊",title:"Establish baseline behavior",detail:"What is normal for this user? Data access patterns, working hours, typical destinations, download volumes."},
+        {icon:"🔍",title:"Verify the trigger",detail:"What raised the alert? Excessive downloads? DLP policy? After-hours access? Badge anomaly? Correlation with resignation?"},
+        {icon:"📋",title:"Check recent HR events",detail:"Has this person resigned, received PIP, or been passed for promotion? Insider risk correlates strongly with these events."},
+      ], "Premature confrontation destroys evidence and may have legal consequences. Investigate quietly first.")}
+      ${pbPhase(2,"#fbbf24","Evidence Collection","15-60 min",[
+        {icon:"📤",title:"DLP log review",detail:"What data was accessed, downloaded, or emailed externally? Document file names, sizes, timestamps, destinations."},
+        {icon:"🖥️",title:"Endpoint activity audit",detail:"Check: USB insertions (Event 20001), cloud sync uploads, personal email access, print jobs, screenshot tools."},
+        {icon:"📧",title:"Email audit",detail:"Review outbound emails: personal addresses, competitor domains, large attachments, BCC usage."},
+        {icon:"☁️",title:"Cloud storage audit",detail:"OneDrive/SharePoint: who shared what externally? Google Drive: external share links created? Sync to personal device?"},
+        {icon:"🔐",title:"Access rights review",detail:"What systems can this user access? Have they accessed any systems outside normal job function recently?"},
+      ], "")}
+      ${pbPhase(3,"#ef4444","Escalation & Response","Per Legal guidance",[
+        {icon:"⚖️",title:"Legal review required",detail:"All insider threat actions MUST be reviewed by Legal/HR/Privacy before any account action. Wrongful termination risk."},
+        {icon:"🔒",title:"Account action (Legal approval)",detail:"If Legal approves: suspend account, revoke access, retrieve company devices, preserve email/endpoint evidence legally."},
+        {icon:"📁",title:"Legal hold",detail:"Place all evidence under legal hold. Do not delete, modify, or access without proper chain of custody documentation."},
+        {icon:"🚔",title:"Law enforcement referral",detail:"If criminal activity (IP theft, fraud): refer to FBI Cyber Division with documented evidence package."},
+      ], "")}
+    </div>`,
+
+    cloud: () => `<div class="pb-section">
+      ${pbPhase(1,"#38bdf8","Triage Cloud Alert","0-10 min",[
+        {icon:"☁️",title:"Identify the cloud platform",detail:"AWS CloudTrail? Azure Monitor/Sentinel? GCP Audit Logs? Different platforms, different query syntax."},
+        {icon:"🔑",title:"Which identity triggered alert?",detail:"IAM user, role, service principal, or root? Root account activity = CRITICAL regardless of other context."},
+        {icon:"🌍",title:"Source IP enrichment",detail:"Where did the API call originate? Known corporate egress IP or new/external IP? Run through AbuseIPDB + GreyNoise."},
+        {icon:"📋",title:"What action was taken?",detail:"Read-only (reconnaissance) or write (creation/deletion/modification)? Write actions in production = higher severity."},
+      ], "Root account login in AWS = always P1 regardless of source. Root should NEVER be used for operational tasks.")}
+      ${pbPhase(2,"#fbbf24","Investigate Scope","10-30 min",[
+        {icon:"🕵️",title:"Audit trail walkthrough",detail:"CloudTrail/Audit Log: what did this identity do? Full sequence of API calls in the session. Look for: credential creation, policy changes, data access."},
+        {icon:"🌐",title:"Check for resource creation",detail:"EC2/VM instances in unusual regions? Lambda functions? New IAM users/roles? S3 buckets? Check ALL regions."},
+        {icon:"🔐",title:"Check permissions granted",detail:"Were any elevated permissions granted? New admin roles? Policy attachments? Cross-account trust relationships?"},
+        {icon:"📤",title:"Data exfiltration check",detail:"S3/Blob download events? Data transfer to external accounts? RDS/database exports? Check storage access logs."},
+        {icon:"🛡️",title:"Security control tampering",detail:"GuardDuty disabled? CloudTrail stopped? Security Group opened to 0.0.0.0/0? WAF rules deleted?"},
+      ], "Security logging disabled = critical escalation. Attacker disables logging to hide subsequent activity.")}
+      ${pbPhase(3,"#ef4444","Containment","30-60 min",[
+        {icon:"🔒",title:"Revoke compromised credentials",detail:"Disable IAM keys, revoke OAuth tokens, disable compromised service principals. Do NOT delete — preserve for forensics."},
+        {icon:"🚫",title:"Remediate unauthorized changes",detail:"Remove unauthorized IAM users/roles/policies. Revert security group changes. Delete rogue resources."},
+        {icon:"🔄",title:"Rotate all credentials in scope",detail:"All keys that could have been exposed on affected instance/environment. Check for hard-coded secrets in repos."},
+        {icon:"📋",title:"Enable all logging",detail:"Re-enable CloudTrail, GuardDuty, Azure Defender, VPC Flow Logs if disabled. Set alerts for future disablement."},
+      ], "")}
+    </div>`,
+
+    lateral: () => `<div class="pb-section">
+      ${pbPhase(1,"#f87171","Confirm Lateral Movement","0-10 min",[
+        {icon:"🔍",title:"Identify source and target hosts",detail:"Which host initiated? Which was targeted? Map: src_host → dst_host. Is src a workstation accessing a server? (W2S is normal, W2W is not)"},
+        {icon:"🛠️",title:"Identify the technique",detail:"PsExec (7045/PSEXESVC)? WMI (wmiprvse spawning shell)? RDP (3389, LogonType 10)? Pass-the-Hash (NTLM, Type 3)?"},
+        {icon:"👤",title:"Which credential was used?",detail:"User account or service account? Admin account? Was it recently used to authenticate to other systems?"},
+        {icon:"📅",title:"Timeline correlation",detail:"When did the attacker first appear on the network? Check 48-72h before this event for initial access signs."},
+      ], "Lateral movement from a workstation to a Domain Controller = CRITICAL escalation. DC compromise = full domain compromise.")}
+      ${pbPhase(2,"#fbbf24","Map the Full Movement","10-30 min",[
+        {icon:"🗺️",title:"Build movement map",detail:"Query: EventID 4624 LogonType 3 with source = compromised host. Where else did they go? Build a visual map."},
+        {icon:"🔑",title:"Credential theft check",detail:"Was LSASS accessed on any host in this chain? EventID 4662 (DCSync)? 4769 with RC4 (Kerberoasting)? Assume all credentials on those hosts compromised."},
+        {icon:"💻",title:"Tool deployment check",detail:"What tools did attacker drop on each compromised host? Check: new scheduled tasks, services, files in temp paths."},
+        {icon:"📡",title:"C2 check on each host",detail:"Are compromised hosts beaconing to external IPs? Run network enrichment for each identified host."},
+      ], "If Domain Controller is in the path: escalate to P1 immediately. Golden/Silver Ticket may have been created.")}
+      ${pbPhase(3,"#ef4444","Containment","30-90 min",[
+        {icon:"🔌",title:"Isolate all compromised hosts",detail:"Isolate via EDR. Start with highest-privilege hosts (DCs, file servers, backup servers)."},
+        {icon:"🔐",title:"Mass credential rotation",detail:"Reset ALL passwords in the affected OU/segment. Assume every account that touched a compromised host is compromised."},
+        {icon:"🎫",title:"Kerberos ticket invalidation",detail:"If DC accessed: rotate krbtgt password TWICE (invalidates all tickets). Force Kerberos re-authentication domain-wide."},
+        {icon:"🧹",title:"Remove attacker tools",detail:"Hunt and remove all dropped tools, scheduled tasks, and services on ALL hosts in the movement chain."},
+      ], "")}
+    </div>`,
+
+    fp_handling: () => `<div class="pb-section">
+      ${pbPhase(1,"#34d399","False Positive Identification","0-5 min",[
+        {icon:"✅",title:"What makes you think it is an FP?",detail:"Known good tool? Authorized pen test? Change management window? Authorized admin activity? Document your reasoning."},
+        {icon:"📋",title:"Check change management",detail:"Is there an open change ticket for this activity? Check ServiceNow/Jira/change log for authorized maintenance."},
+        {icon:"👤",title:"Verify with asset owner",detail:"Call (not email) the user or system owner. Did they initiate this activity? Get confirmation in writing."},
+        {icon:"📊",title:"Compare to baseline",detail:"Is this activity normal for this host/user historically? Pull 30-day baseline from SIEM."},
+      ], "NEVER close an alert as FP based solely on your gut feeling. Always verify with evidence or asset owner confirmation.")}
+      ${pbPhase(2,"#38bdf8","Document & Tune","5-20 min",[
+        {icon:"📝",title:"Document FP reason",detail:"In ticket: WHY is this an FP? What evidence confirms it? Who verified? This documentation prevents re-triaging same FP next time."},
+        {icon:"⚙️",title:"Create exception/exclusion",detail:"Add suppression rule in SIEM/EDR: be SPECIFIC (host + user + process + time window). Do NOT create broad exclusions."},
+        {icon:"🎯",title:"Improve the detection",detail:"Why did the detection fire on legitimate activity? Can the rule be tuned to reduce FP rate without losing true positives?"},
+        {icon:"📊",title:"Track FP rate",detail:"Log in shift handoff report. High FP rate on a rule = needs tuning or retirement. Track FP:TP ratio per rule."},
+      ], "FP suppression rules should have expiry dates and comments explaining WHY they exist. Undocumented suppressions become invisible blind spots.")}
+    </div>`,
+
+    escalation: () => `<div class="pb-section">
+      ${pbPhase(1,"#ef4444","When to Escalate — Decision Guide","Immediate",[
+        {icon:"🚨",title:"ALWAYS escalate (P1)",detail:"Ransomware/active encryption • Domain Controller compromise • Root/Global Admin ATO • Active C2 on critical server • Data exfiltration confirmed • Executive account compromise • Insider threat confirmed"},
+        {icon:"⚠️",title:"Escalate within 30 min (P2)",detail:"Lateral movement to server from workstation • Credential dumping (LSASS/DCSync) • Cloud logging disabled • Multiple hosts compromised • Novel malware with no detection • Supply chain indicator"},
+        {icon:"🔵",title:"Escalate if uncertain (any time)",detail:"You are unsure if it is a true positive • You cannot determine the scope • You do not have access to investigate further • The asset owner cannot be reached • Legal/regulatory implications"},
+        {icon:"✅",title:"Handle at L1 (no escalation needed)",detail:"Phishing with no click • Single endpoint malware (contained, no spread) • Password spray (blocked, no success) • Routine LOLBin (authorized admin) • Confirmed false positive"},
+      ], "")}
+      ${pbPhase(2,"#fbbf24","How to Escalate Effectively","1-5 min",[
+        {icon:"📋",title:"BLUF format",detail:"Bottom Line Up Front: 'We have a CONFIRMED ransomware incident on HOST-001. 3 hosts isolated. Active C2 to 185.220.101.45. IR retainer being called now.'"},
+        {icon:"📊",title:"Provide context in the handoff",detail:"Alert name/ID • Time first seen • Affected hosts/users • IOCs identified • Actions already taken • What you need from L2/IR"},
+        {icon:"📞",title:"Phone first for P1",detail:"Call — do not rely on Teams/email for critical incidents. Get verbal confirmation from escalation target."},
+        {icon:"📝",title:"Document in ticket",detail:"Everything you found, every action you took, timestamps. L2 needs to know your exact investigation path to avoid duplication."},
+      ], "")}
+    </div>`,
+
+    reporting: () => `<div class="pb-section">
+      ${pbPhase(1,"#38bdf8","Incident Report Structure","Per org template",[
+        {icon:"📋",title:"Executive Summary (1 paragraph)",detail:"Non-technical. What happened, when, impact, and current status. Executives read ONLY this section — make it count."},
+        {icon:"🔍",title:"Technical Summary",detail:"Timeline of events, attack chain, TTPs observed, MITRE ATT&CK techniques. Link each finding to evidence."},
+        {icon:"🎯",title:"IOCs (Appendix)",detail:"All IPs, domains, hashes, emails, URLs in structured table. Include: first seen, last seen, confidence, status (active/blocked)."},
+        {icon:"🛡️",title:"Actions Taken",detail:"Chronological log of every containment/remediation action with timestamp. Who did what and when."},
+        {icon:"📊",title:"Impact Assessment",detail:"Systems affected, data potentially compromised, business impact, user impact, regulatory implications."},
+        {icon:"🔄",title:"Lessons Learned / Recommendations",detail:"What detection/control failed? What would have prevented this? What needs to change? Specific, actionable, assigned to a team."},
+      ], "Use the Alert Write-up tab to generate initial reports. Use Case Manager to track all IOCs and findings across the investigation.", "")}
+      ${pbPhase(2,"#34d399","Chain of Custody — Evidence Handling","",[
+        {icon:"📋",title:"Document collection",detail:"Who collected evidence, when, from what system, using what tool — write it down at time of collection"},
+        {icon:"#️⃣", title:"Hash evidence immediately",detail:"SHA256 of all logs, memory dumps, captured packets at time of collection — proves no tampering"},
+        {icon:"🔒",title:"Write-protect storage",detail:"Store in read-only location — do NOT allow modification after collection. Use evidence repository."},
+        {icon:"👁️",title:"Maintain access log",detail:"Log who accessed evidence, when, and for what purpose — required for legal admissibility"},
+        {icon:"⚖️",title:"Legal hold if criminal",detail:"Preserve ALL evidence per legal hold instructions before any remediation if criminal matter suspected"},
+      ],"","✅ Evidence log  🔐 Write protection  📋 Access control  ⚖️ Legal hold")}
+    </div>`,
+
+    // ══════════════════════════════════════════════════════════════════════
+    // NEW PLAYBOOKS — Impossible Travel, MFA Fatigue, Brute Force, Exfil,
+    // Priv Esc, Persistence, C2/Beacon, DLP, Exploit, Web App, Supply Chain
+    // ══════════════════════════════════════════════════════════════════════
+
+    impossible_travel: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.3);color:#93c5fd;">
+        ✈️ Impossible travel does NOT always mean compromise — VPNs, proxies, and split-tunnel cause many false positives. Verify before acting.
+      </div>
+      ${pbPhase(1,"#38bdf8","Gather Alert Context","0-5 min",[
+        {icon:"👤",title:"Identify the user account",detail:"Full UPN, department, role, manager. Is this a VIP/executive? Higher-risk accounts = faster escalation."},
+        {icon:"🌍",title:"Get both login locations",detail:"Location A (first login): city, country, ISP, IP address. Location B (second login): same fields. Calculate physical distance."},
+        {icon:"⏱️",title:"Calculate travel time required",detail:"Distance ÷ max realistic travel speed = minimum travel time. If gap < minimum travel time = impossible. Use Google Maps distance as reference."},
+        {icon:"📱",title:"Check device identifiers",detail:"Were both logins from the same device (same device ID/fingerprint)? If yes → VPN/proxy likely. If different devices → higher risk of compromise."},
+        {icon:"🔐",title:"Check MFA result on both logins",detail:"Did BOTH logins pass MFA? If only one passed MFA → second login may have bypassed it (AiTM/token theft)."},
+      ],"Always check: is Location A or B a known VPN exit, corporate proxy, or cloud service IP? Run BOTH IPs through Spur.us + GreyNoise.","Do NOT reset the user password or alert the user before you verify — premature action tips off insider threats and causes unnecessary disruption.")}
+      ${pbPhase(2,"#fbbf24","Enrich Both IPs","5-15 min",[
+        {icon:"🔍",title:"IP A enrichment",detail:"Run Login IP #1: VirusTotal + AbuseIPDB + GreyNoise + Spur.us. Is it corporate egress? Known VPN? Residential ISP?"},
+        {icon:"🔍",title:"IP B enrichment",detail:"Run Login IP #2: same tools. Is it Tor exit node? Known malicious? Residential in foreign country? Cloud hosting ASN?"},
+        {icon:"🛡️",title:"Check for VPN/Proxy indicators",detail:"Spur.us 'anonymous' or 'vpn' tag = likely VPN false positive. GreyNoise 'Riot=true' = known safe infrastructure. ASN = hosting provider = cloud/VPN exit."},
+        {icon:"📋",title:"Review full user login history",detail:"Pull 30-day sign-in log. Has this user logged in from Location B before? Is this a regular travel destination for them?"},
+        {icon:"🕐",title:"Check activity during both sessions",detail:"What did the user DO in each session? Both reading email = lower risk. One session creating inbox rules or downloading bulk files = high risk."},
+      ],"Corporate VPNs often exit in unexpected countries — always check with IT/networking team if IP belongs to your corporate infrastructure.","Spur.us is most accurate for VPN/proxy detection. Free tier gives enough context for basic triage.")}
+      ${pbPhase(3,"#a78bfa","Determine Verdict","15-25 min",[
+        {icon:"✅",title:"LIKELY FALSE POSITIVE — close if:",detail:"IP B is known VPN exit OR corporate proxy OR Spur.us confirms anonymizer. Document reason and create exception."},
+        {icon:"✅",title:"LIKELY FALSE POSITIVE — close if:",detail:"User confirms via callback that they use a VPN or travel frequently. Get confirmation in writing (email/ticket note)."},
+        {icon:"⚠️",title:"SUSPICIOUS — investigate further if:",detail:"IP B is residential foreign IP, login used different device, activity in second session is unusual (inbox rules, bulk download, settings change)."},
+        {icon:"🚨",title:"ESCALATE IMMEDIATELY if:",detail:"Second login from Tor/bulletproof hosting + MFA bypassed + bulk email access or file download in the same session = confirmed ATO. Go to Account Compromise playbook."},
+      ],"Call the user (phone — not email) to verify. Ask: 'Are you currently in [Location B] or using a VPN?' Do not mention you are investigating.","Never close an impossible travel alert as FP without checking Spur.us AND user activity in the session.")}
+      ${pbPhase(4,"#34d399","If Confirmed Compromise — Contain","25-45 min",[
+        {icon:"🔒",title:"Disable account immediately",detail:"Azure AD / Okta: disable, revoke all sessions, revoke all OAuth tokens. Do NOT just reset password."},
+        {icon:"📋",title:"Check inbox rules",detail:"O365: Get-InboxRule -Mailbox [user]. Look for forwarding to external, delete security emails, read receipt bypass."},
+        {icon:"📤",title:"Audit what was accessed",detail:"Pull MailItemsAccessed + FileAccessed events from Unified Audit Log during the foreign session timeframe."},
+        {icon:"🔄",title:"Credential and session rotation",detail:"Reset password, force MFA re-enrollment, revoke all OAuth app consents, check for new devices enrolled in MFA."},
+        {icon:"📝",title:"Document and report",detail:"Timeline of both logins, actions taken, data potentially accessed. Notify privacy/legal if data was exposed."},
+      ],"Check if the attacker created any new admin accounts or OAuth app consents during the session — common persistence mechanisms.")}
+    </div>`,
+
+    mfa_fatigue: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.25);color:#fca5a5;">
+        📱 MFA fatigue = attacker already has valid credentials. The credential theft happened BEFORE this alert. Find how they got the password.
+      </div>
+      ${pbPhase(1,"#ef4444","Triage — Confirm MFA Fatigue Pattern","0-5 min",[
+        {icon:"📊",title:"Count MFA push requests",detail:"How many MFA requests in what time period? 3-5 in 5 min = annoying. 20+ in 10 min = confirmed fatigue attack. Pull exact count and timestamps from MFA logs (Okta, Duo, Entra)."},
+        {icon:"👤",title:"Identify targeted account",detail:"Which user? What role? Service account or person? Executive = P1 escalation immediately."},
+        {icon:"🌍",title:"Where is the login attempt coming from?",detail:"Source IP of the authentication attempt. Run through AbuseIPDB + GreyNoise + Spur.us. Is it residential, VPN, or bulletproof hosting?"},
+        {icon:"✅",title:"Did any push get approved?",detail:"Check if any MFA request was approved. If YES → account is compromised NOW. Go directly to Account Compromise playbook."},
+        {icon:"📱",title:"What MFA method is being targeted?",detail:"Push notification (highest fatigue risk) vs TOTP vs hardware key. Push-based MFA is most vulnerable to this attack."},
+      ],"MFA fatigue is a HALLMARK of Scattered Spider / UNC3944. If it is targeting your cloud identity provider, check for simultaneous vishing attempts.","If any MFA push was APPROVED: skip remaining steps, go to Account Compromise playbook immediately.")}
+      ${pbPhase(2,"#fbbf24","Enrich & Attribute","5-15 min",[
+        {icon:"🔍",title:"Source IP analysis",detail:"Run attacker IP: VirusTotal + AbuseIPDB (abuse score, ISP) + GreyNoise (is it scanning the internet broadly?) + Spur.us (proxy/VPN?)."},
+        {icon:"🔑",title:"How did they get the password?",detail:"Valid credentials = prior breach. Check: HaveIBeenPwned for the email, recent phishing campaigns, infostealer logs (IntelX/Hudson Rock), password spray logs in past 7 days."},
+        {icon:"📋",title:"Check for simultaneous vishing",detail:"Did the user receive a suspicious phone call claiming to be IT help desk? Scattered Spider often calls users simultaneously to convince them to approve the MFA push."},
+        {icon:"🎭",title:"Attribution indicators",detail:"Scattered Spider: targets tech/hospitality/gaming, uses English, calls IT helpdesks, uses ScreenConnect/AnyDesk after MFA bypass. Match your indicators."},
+        {icon:"🌐",title:"Scope — other accounts targeted?",detail:"Is this isolated or are multiple users getting MFA fatigue at the same time? Mass targeting = automated credential stuffing campaign."},
+      ],"Hudson Rock Cavalier (cavalier.hudsonrock.com) can identify if corporate credentials appeared in infostealer logs — check the user's domain.","Password fatigue works because users get confused by repeated notifications. Users should NEVER approve an MFA push they did not initiate.")}
+      ${pbPhase(3,"#a78bfa","Immediate Containment","15-25 min",[
+        {icon:"🔒",title:"Temporarily lock the account",detail:"Do not permanently disable yet — lock to stop the attack while you investigate. Verify the block is working by monitoring MFA logs."},
+        {icon:"📞",title:"Contact the user directly",detail:"Call the user (phone only). Tell them: 'We see unusual login attempts on your account. Do NOT approve any MFA requests. Do NOT call back unknown numbers claiming to be IT.'"},
+        {icon:"🔄",title:"Force password reset",detail:"Attacker has the current password. Reset it now — this invalidates the attacker's credential even if they got past MFA."},
+        {icon:"📱",title:"Review and upgrade MFA method",detail:"If using push: consider switching to TOTP or FIDO2 hardware key (phishing-resistant MFA). Push MFA is the weakest form."},
+        {icon:"🚫",title:"Block source IPs at IdP level",detail:"Add attacker IP to Azure AD / Okta Conditional Access block list or Named Locations deny policy."},
+      ],"FIDO2/WebAuthn hardware keys (YubiKey) are immune to MFA fatigue AND phishing. Recommend for high-risk accounts.","Telling the user 'we are investigating' before containment can tip off an insider or allow attacker (if already in) to accelerate.")}
+      ${pbPhase(4,"#34d399","Long-term Hardening","After containment",[
+        {icon:"🛡️",title:"Enable number matching for MFA push",detail:"Microsoft Authenticator: enable number matching — user must type the number shown on screen into the app. Blocks blind approval."},
+        {icon:"⏱️",title:"Enable MFA push fraud alert",detail:"Duo: 'Report a Fraud' button. Microsoft: 'Mark as suspicious'. Auto-disables account on fraud report."},
+        {icon:"📊",title:"Set MFA request rate limiting",detail:"Alert on: >5 MFA requests in 5 minutes for single user. Auto-lock account on >10 requests in 10 minutes."},
+        {icon:"🎓",title:"User awareness communication",detail:"Communicate to ALL users: what MFA fatigue looks like, and to NEVER approve MFA they did not initiate. Report unexpected MFA to SOC immediately."},
+        {icon:"📋",title:"Review Conditional Access policies",detail:"Implement risk-based Conditional Access: high-risk sign-in → require re-authentication. Block logins from known VPN/Tor/hosting IPs for privileged accounts."},
+      ],"Track: how many of your users have push-based MFA vs phishing-resistant MFA. This metric directly predicts your risk of MFA fatigue attacks.")}
+    </div>`,
+
+    brute_force: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.25);color:#fde68a;">
+        🔨 Distinguish attack type first: brute force (one account, many passwords) vs spray (many accounts, one password). Different containment strategies.
+      </div>
+      ${pbPhase(1,"#fbbf24","Classify the Attack","0-5 min",[
+        {icon:"📊",title:"Pull failure log statistics",detail:"Query: EventID 4625 in last 30 min. Group by: (a) target account and (b) source IP. This reveals the attack pattern instantly."},
+        {icon:"🎯",title:"Brute force pattern",detail:"BRUTE FORCE: 1 account + many source IPs (or 1 IP) + many password attempts. Goal: crack one specific account. Often targeting admin or VIP accounts."},
+        {icon:"🌊",title:"Password spray pattern",detail:"SPRAY: 1-3 password attempts per account × many accounts × single IP or IP range. Goal: avoid lockout. Common passwords: Season+Year, Company+123, Welcome1."},
+        {icon:"🔑",title:"Credential stuffing pattern",detail:"STUFFING: Specific username:password pairs from breach database. Attempts are more targeted, often succeed immediately. Check against known breach data."},
+        {icon:"✅",title:"Check for any successes",detail:"EventID 4624 (success) following 4625 (fail) from same IP = stuffing hit. This is the most critical finding — go to Account Compromise playbook."},
+      ],"Password spray specifically avoids account lockout by staying at 1-2 attempts per account per hour. Standard lockout policies do NOT stop spray attacks.","Check: is there a concurrent internal scan from same source? Spray from inside the network = insider or already-compromised host.")}
+      ${pbPhase(2,"#f87171","Enrich & Scope","5-15 min",[
+        {icon:"🌍",title:"Source IP analysis",detail:"Single IP or distributed (botnet)? Run source IPs through AbuseIPDB (known brute-force source?), GreyNoise (bulk internet scanner?), Spur.us (proxy network?)."},
+        {icon:"🎯",title:"What accounts are targeted?",detail:"Random (spray against all users) or specific (targeting executives, admins, service accounts)? Targeted = more sophisticated, higher risk."},
+        {icon:"📊",title:"Failed attempt volume",detail:"How many attempts per minute? 1000+/min = automated tool. 5-10/min = manual or rate-limited script. Very slow = staying under detection threshold."},
+        {icon:"🔍",title:"Check other attack surfaces",detail:"Is same IP also hitting VPN login portal, webmail (OWA/Gmail), O365 login, SSH? Multi-surface attack = sophisticated actor."},
+        {icon:"📋",title:"Correlate with phishing",detail:"Spray immediately after a phishing campaign = attacker testing credentials from phishing harvesting. Check email gateway for recent phishing wave."},
+      ],"GreyNoise often categorizes known spray IPs. If it shows 'malicious' classification for brute-force, you can block with high confidence.","Distributed attacks from hundreds of IPs are much harder to block by IP. Focus on account-side controls (lockout, risk-based MFA).")}
+      ${pbPhase(3,"#ef4444","Containment","15-30 min",[
+        {icon:"🚫",title:"Block at perimeter",detail:"Add source IP(s) to firewall/WAF deny list. If distributed: consider geo-block for countries with no business presence during off-hours."},
+        {icon:"🔐",title:"Enable smart lockout",detail:"Azure AD Smart Lockout: familiar locations exempt, unfamiliar = aggressive lockout. Okta: adaptive MFA based on risk score. Enable immediately if not active."},
+        {icon:"🔑",title:"Force MFA on targeted accounts",detail:"Any account receiving high failure volume: require MFA on next login regardless of policy. Prevents spray success even with correct password."},
+        {icon:"📋",title:"Reset compromised accounts",detail:"Any 4625→4624 sequence (fail then success) from attack IP: reset password, revoke sessions, require MFA re-enrollment immediately."},
+        {icon:"📢",title:"Alert users on high-failure accounts",detail:"Notify affected users: 'We detected login attempts on your account from an unknown location. Please verify your recent logins and report anything suspicious.'"},
+      ],"Conditional Access policy: block legacy authentication protocols (IMAP, POP3, SMTP auth, Basic Auth) — these bypass MFA entirely and are primary spray targets.","Check: are any targeted accounts using legacy protocols? IMAP/POP3 access to O365 = cannot MFA = always vulnerable to spray.")}
+      ${pbPhase(4,"#34d399","Hardening & Monitoring","After containment",[
+        {icon:"🛡️",title:"Disable legacy authentication + Splunk detection",detail:"Azure AD: block Basic Auth via Conditional Access. O365: disable IMAP/POP3. Splunk: index=windows EventCode=4625 | stats dc(Account_Name) by Source_Network_Address | where dc>10"},
+        {icon:"📊",title:"Create dedicated spray detection rule",detail:"KQL/SPL: alert on >10 unique accounts with 4625 from same IP in 5 minutes. Tune threshold based on your environment baseline."},
+        {icon:"🔐",title:"Implement password blacklist",detail:"Block common spray targets: Season+Year, Company+123, Welcome1, Password1, [CompanyName]+[Year]. Entra ID has built-in banned password list."},
+        {icon:"📋",title:"Review exposed authentication surfaces",detail:"List all externally accessible auth: VPN, OWA, SSO portal, SSH, RDP (should not be external). Reduce attack surface where possible."},
+      ],"Microsoft Entra ID Password Protection (free for on-prem via agent) blocks known bad passwords including leaked breach credentials.")}
+    </div>`,
+
+    exfiltration: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(239,68,68,0.15);border:2px solid #ef4444;color:#fca5a5;">
+        📤 Data exfiltration = data may already be GONE. Focus on: (1) stop ongoing transfer, (2) determine WHAT was taken, (3) notification obligations.
+      </div>
+      ${pbPhase(1,"#ef4444","Validate & Scope the Transfer","0-10 min",[
+        {icon:"📊",title:"Quantify the transfer",detail:"How many bytes sent? To where? Over what time period? Pull from: firewall logs, proxy logs, DLP alerts, CASB. Compare to this user/host's normal baseline."},
+        {icon:"🌍",title:"Destination analysis",detail:"Run destination IP/domain: VirusTotal + AbuseIPDB. Is it Mega, Dropbox, personal Google Drive, FTP server, pastebin, or raw IP? Each has different risk profile."},
+        {icon:"📁",title:"What type of data was transferred?",detail:"File names/extensions if visible in proxy/DLP logs. Encrypted ZIP = deliberate exfil staging. Source directory (HR, Finance, IP) = indicates motivation."},
+        {icon:"👤",title:"Who initiated the transfer?",detail:"Which user account and which process? Browser upload? Cloud sync client? Script? Custom tool? Process name from endpoint telemetry."},
+        {icon:"⏰",title:"Is transfer ongoing or completed?",detail:"Check real-time firewall/proxy: is connection still active? If ongoing → block NOW, investigate later. If completed → no blocking benefit, focus on scoping."},
+      ],"If transfer is ONGOING: block the destination IP/domain at firewall immediately, even before full investigation. Every second counts.","Large single transfer = deliberate bulk exfil. Slow drip over days = stealth exfil (DNS tunnel, HTTPS covert channel). Each needs different detection approach.")}
+      ${pbPhase(2,"#f87171","Deep Investigation","10-30 min",[
+        {icon:"🕵️",title:"Trace the full data path",detail:"How did data reach the exfil point? Was it: copied to staging dir → compressed → uploaded? Or direct browser upload? Or synced via cloud client?"},
+        {icon:"📋",title:"Timeline reconstruction",detail:"Work backwards: when did suspicious activity start? 48-72h before exfil: look for data staging (mass copy to one folder), compression, enumeration commands."},
+        {icon:"🔍",title:"Check for staging artifacts",detail:"Search endpoint: compressed archives (.zip .7z .rar) in temp/public/appdata paths. Large files created in unusual locations. Encryption tool artifacts."},
+        {icon:"🌐",title:"DNS exfiltration check",detail:"Check DNS logs: unusually long queries (>100 chars), high-frequency TXT record lookups, queries to single domain with many random subdomains = DNS tunnel."},
+        {icon:"💾",title:"Cloud storage audit",detail:"For cloud uploads: audit trail in OneDrive/SharePoint admin, Google Workspace audit, Box/Dropbox admin. What specifically was shared/uploaded?"},
+      ],"DNS exfiltration is invisible to tools that only log HTTP traffic. Always check DNS query logs separately — long domain = data encoded in hostname.","Even a 1MB transfer can contain thousands of credentials or sensitive records. Size alone does not determine severity — content type does.")}
+      ${pbPhase(3,"#fbbf24","Containment & Notification","30-60 min",[
+        {icon:"🚫",title:"Block exfil destination",detail:"Add destination IP/domain to firewall + proxy + DNS block. For cloud storage: use CASB to block upload to unapproved services."},
+        {icon:"🔒",title:"Isolate source host",detail:"If exfil came from endpoint: isolate via EDR while preserving memory. Check for C2 connection (exfil often follows compromise)."},
+        {icon:"⚖️",title:"Assess notification obligations",detail:"GDPR: 72-hour notification if EU personal data. HIPAA: 60-day notification for health data. PCI DSS: immediate notification for card data. Notify Legal NOW."},
+        {icon:"📋",title:"Preserve evidence",detail:"Log exports, connection records, file access logs — all placed under legal hold immediately. Chain of custody documentation."},
+        {icon:"📤",title:"Notify stakeholders",detail:"Inform: CISO, Legal, Privacy Officer, relevant business owners. Escalate per your incident severity matrix."},
+      ],"Many data breach notification laws have strict timelines. GDPR 72-hour clock starts from the moment you KNOW about the breach, not when you report it internally.")}
+      ${pbPhase(4,"#34d399","Remediation & Prevention","After containment",[
+        {icon:"🛡️",title:"Implement/tune DLP policies",detail:"Add rules for the data type exfiltrated. If PII went via email: add email DLP rule scanning for SSN/CC patterns. If IP via USB: enable endpoint DLP."},
+        {icon:"📊",title:"Baseline and anomaly detection",detail:"Set per-user upload baseline. Alert on: any upload >5x the user's 30-day average, or upload to domain not in approved cloud list (CASB shadow IT detection)."},
+        {icon:"🌐",title:"CASB implementation",detail:"Cloud Access Security Broker blocks uploads to unapproved cloud storage. Block: Mega, personal Google Drive/Dropbox unless business-justified."},
+        {icon:"🔍",title:"Data classification review",detail:"Could this data have been better protected? Implement sensitivity labels (Microsoft Purview/Google DLP). Classify → label → protect automatically."},
+      ],"Monitor for: the data appearing in dark web/paste sites after exfil. Set alerts in IntelX/HIBP domain monitoring for your org's data.")}
+    </div>`,
+
+    privesc: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.25);color:#fca5a5;">
+        👑 Privilege escalation is rarely the first step — find the initial access. The goal is to stop lateral movement BEFORE the attacker reaches critical systems.
+      </div>
+      ${pbPhase(1,"#ef4444","Confirm and Classify","0-5 min",[
+        {icon:"🔍",title:"What triggered the alert?",detail:"New admin group membership (4728/4732)? UAC bypass attempt? Token impersonation? Service account used interactively? Each has different risk profile."},
+        {icon:"👤",title:"Who did the escalation?",detail:"Standard user account, service account, or compromised admin? Was it authorized (change management) or unexpected?"},
+        {icon:"📅",title:"Check change management",detail:"Is there an open change ticket for this admin account addition? After-hours admin changes with no change ticket = very suspicious."},
+        {icon:"🔗",title:"Correlate with prior events",detail:"What happened in the 24-48h before this event? Prior credential dump? Lateral movement? Phishing click? Find patient zero."},
+        {icon:"💻",title:"Which host did this originate from?",detail:"Workstation-originated privesc = likely attacker. Server-originated = may be automated process. DC-originated = CRITICAL."},
+      ],"New Domain Admin added by non-standard process = P1 escalation. Domain admin access = full network compromise capability.","Time correlation: privesc events often cluster within minutes of credential theft or lateral movement. Look backwards in the timeline immediately.")}
+      ${pbPhase(2,"#fbbf24","Investigate the Escalation Path","5-20 min",[
+        {icon:"🔑",title:"Token impersonation check",detail:"SeImpersonatePrivilege held by service account? Check: whoami /priv output in logs. Potato attacks (JuicyPotato, PrintSpoofer) exploit this on IIS/SQL service accounts."},
+        {icon:"🛡️",title:"UAC bypass investigation",detail:"EventID 4688: fodhelper.exe, sdclt.exe, cmstp.exe, or eventvwr.exe spawning child processes = UAC bypass. Check parent-child process chain."},
+        {icon:"📋",title:"Group membership change audit",detail:"EventID 4728 (security group) / 4732 (local admin): who was added? By which account? When? Was the adding account itself recently created or compromised?"},
+        {icon:"💉",title:"Check for token theft",detail:"EventID 4624 LogonType 9 (NewCredentials) = explicit credential use. Combined with privesc = possible token manipulation or pass-the-hash escalation."},
+        {icon:"🗺️",title:"Map the full attack chain",detail:"Privesc is step 3-4 in most attacks. Map: Initial Access → Execution → Defense Evasion → Credential Access → Lateral Movement → PRIVESC. Where are they going next?"},
+      ],"Service account with SeImpersonatePrivilege escalating = extremely common. Check IIS application pools, SQL Server service accounts — these are primary targets.")}
+      ${pbPhase(3,"#ef4444","Containment","20-40 min",[
+        {icon:"🔒",title:"Remove unauthorized group membership",detail:"Immediately remove the account from privileged groups. EventID 4729/4733 will confirm removal. Document who authorized (no one = attacker did it)."},
+        {icon:"🚫",title:"Disable the escalating account",detail:"If account was used by attacker to escalate: disable, revoke all sessions. If service account: coordinate with application team before disabling."},
+        {icon:"💻",title:"Isolate the source host",detail:"Host where escalation occurred = attacker has local admin or system on it. Isolate via EDR to prevent lateral movement using new privileges."},
+        {icon:"🔑",title:"Rotate credentials",detail:"All credentials that could have been accessed with the escalated privilege level. Assume: all accounts on that host are compromised."},
+        {icon:"🔍",title:"Hunt for backdoor accounts",detail:"EventID 4720 (user created) in past 48h on affected systems. Any new local admin accounts? New service accounts? New scheduled tasks running as SYSTEM?"},
+      ],"If Domain Admin was achieved: rotate krbtgt password TWICE (invalidates all Kerberos tickets including Golden Tickets). This is the nuclear option but necessary.")}
+      ${pbPhase(4,"#34d399","Hardening","After containment",[
+        {icon:"🛡️",title:"Implement Privileged Access Workstations",detail:"Admin tasks should only be performed from dedicated hardened PAWs — not standard user workstations. Prevents most token theft scenarios."},
+        {icon:"📊",title:"Just-In-Time (JIT) privileged access",detail:"Azure PIM / CyberArk: admin rights granted only when needed, for limited time, with approval. Eliminates standing admin privileges."},
+        {icon:"🔐",title:"Remove SeImpersonatePrivilege from service accounts",detail:"IIS app pools: use managed service accounts (gMSA). SQL Server: use lowest-privilege service account. Remove unnecessary privilege."},
+        {icon:"📋",title:"Privileged group monitoring",detail:"Alert on ANY change to Domain Admins, Enterprise Admins, Schema Admins, Backup Operators groups. Zero tolerance for unauthorized changes."},
+      ],"Principle of least privilege: audit ALL service accounts quarterly. Remove permissions that have not been used in 90 days.")}
+    </div>`,
+
+    persistence: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.25);color:#fde68a;">
+        📌 Persistence alert = attacker is planning a LONG stay. They already have code execution. Find and eradicate all persistence before recovery — missing one = re-infection.
+      </div>
+      ${pbPhase(1,"#fbbf24","Identify Persistence Type","0-5 min",[
+        {icon:"⏰",title:"Scheduled task?",detail:"EventID 4698 (task created) / Sysmon 1 (schtasks.exe execution). Note: task name, binary path, trigger (onlogon, daily, at startup). Check if binary is in suspicious path."},
+        {icon:"🗝️",title:"Registry autorun key?",detail:"Sysmon EventID 13 (registry value set) targeting Run/RunOnce/Winlogon/AppInit_DLLs keys. Note: full registry path and the value written."},
+        {icon:"🔩",title:"New Windows service?",detail:"EventID 7045 / 4697 (service installed). Note: service name, binary path, startup type. Is binary digitally signed? Path in temp/public?"},
+        {icon:"📁",title:"Startup folder drop?",detail:"Sysmon FileCreate (EventID 11) in C:\\Users\\*\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\ or C:\\ProgramData\\Microsoft\\Windows\\Start Menu."},
+        {icon:"🕸️",title:"WMI subscription?",detail:"Get-WMIObject __EventConsumer / __EventFilter / __FilterToConsumerBinding. WMI persistence is fileless and survives most remediation. Check with Autoruns."},
+      ],"Autoruns by Sysinternals is the gold standard for finding ALL persistence mechanisms on a Windows host. Run as admin with VirusTotal integration enabled.","Attackers often install multiple persistence mechanisms. Finding one does NOT mean you found all of them. Enumerate ALL autorun locations.")}
+      ${pbPhase(2,"#f87171","Investigate & Validate","5-20 min",[
+        {icon:"🔍",title:"Analyze the persisted binary",detail:"Hash the file. Run through: VirusTotal + Hybrid Analysis. Is it signed? Who signed it? Compile time? Import table (unusual API calls = malware)."},
+        {icon:"📅",title:"When was it installed?",detail:"File creation time. Registry value creation time. Correlate with other events: when did the attacker first appear? Was this before or after other malicious activity?"},
+        {icon:"🔗",title:"Network activity from the persistence",detail:"Has this binary ever run? If so: what network connections did it make? Check Sysmon Event 3 (network connection) for the persisting process."},
+        {icon:"👤",title:"What account installed it?",detail:"EventID 4688 shows which account ran schtasks.exe / sc.exe / reg.exe. Correlate with logon events to see where the account came from."},
+        {icon:"🌐",title:"Hunt across all endpoints",detail:"Search EDR/SIEM for: this file hash, this binary name, this registry path, this scheduled task name across ALL managed endpoints. Is this one host or a campaign?"},
+      ],"Living-off-the-land persistence (using built-in Windows tools: schtasks, reg, sc) is harder to detect but leaves EventID footprints — search for schtasks.exe, reg.exe with suspicious args.")}
+      ${pbPhase(3,"#ef4444","Removal — Be Thorough","20-45 min",[
+        {icon:"🗑️",title:"Remove the persistence mechanism",detail:"Scheduled task: schtasks /delete. Registry: reg delete. Service: sc delete. WMI: Remove-WMIObject. Startup file: delete the file. Document each removal."},
+        {icon:"🧹",title:"Remove the persisted binary",detail:"Delete the malicious binary. If in use: schedule deletion on reboot (PendingFileRenameOperations). Hash it first for evidence. Submit to VirusTotal if novel."},
+        {icon:"🔍",title:"Hunt for additional persistence",detail:"Run Autoruns on the host. Check ALL autorun locations: registry, scheduled tasks, services, startup folders, browser extensions, COM hijacking, DLL hijacking, WMI."},
+        {icon:"🔒",title:"Check for code-based persistence",detail:"Web shells (if web server)? Malicious browser extension? Modified system binary (DLL sideload replacement)? Trojanized legitimate software?"},
+        {icon:"✅",title:"Verify removal with EDR",detail:"After removal: trigger a rescan from EDR. Run Autoruns again. Let the host run overnight and check for re-infection (indicates you missed a persistence mechanism)."},
+      ],"WMI persistence and COM object hijacking are the hardest to find manually. Use Autoruns with 'Hide Microsoft Entries' enabled — anything highlighted in yellow is suspicious.")}
+      ${pbPhase(4,"#34d399","Monitor & Harden","After removal",[
+        {icon:"📊",title:"Monitor for re-infection",detail:"Alert on: same binary hash, same task name, same registry path appearing again. Re-infection within 24h = you missed a persistence mechanism or the initial access vector is still open."},
+        {icon:"🔐",title:"Restrict persistence installation",detail:"GPO: disable scheduled task creation for standard users. AppLocker/WDAC: whitelist allowed executables. Restrict reg write to Run keys for non-admins."},
+        {icon:"🛡️",title:"ASR rules (Defender)",detail:"Enable Attack Surface Reduction rules: 'Block persistence through WMI event subscription', 'Block Office from creating child processes'."},
+      ],"If persistence reappears after removal: the initial access vector (webshell, backdoor account, C2 implant) is still active. Start at the beginning of Malware playbook.")}
+    </div>`,
+
+    c2_beacon: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(239,68,68,0.15);border:2px solid #ef4444;color:#fca5a5;">
+        📡 Active C2 = attacker has live access RIGHT NOW. Every second they maintain the beacon, they are potentially running commands, stealing data, or moving laterally.
+      </div>
+      ${pbPhase(1,"#ef4444","Confirm the Beacon","0-5 min",[
+        {icon:"📊",title:"Analyze connection pattern",detail:"Pull connection logs for source host. Are connections to same IP at regular intervals (every 60s, 120s, 300s)? Add small jitter (±10-30s)? This is the beacon heartbeat."},
+        {icon:"📡",title:"C2 port analysis",detail:"Destination port: 443 (HTTPS, most common for C2), 80 (HTTP), 8080/8443 (alternate web), 4444/50050 (Metasploit/CS defaults). What protocol is actually running on that port?"},
+        {icon:"🔍",title:"Identify the beaconing process",detail:"EDR/Sysmon EventID 3 (NetworkConnect): which process is making these connections? powershell.exe, svchost.exe, explorer.exe, a renamed binary? Legitimate process = injection likely."},
+        {icon:"🌐",title:"Enrich destination immediately",detail:"Run dst IP through: VirusTotal (malware detections?) + AbuseIPDB (report count) + GreyNoise (known C2 infrastructure?) + Shodan (what is listening on that port?)."},
+        {icon:"🔢",title:"JA3/JA3S fingerprint",detail:"If available from network sensor: JA3 hash identifies the TLS client fingerprint. Known Cobalt Strike JA3: 6d37b84f3ac1c3634caa789796e08a40. Match against threat intel."},
+      ],"Cobalt Strike default C2 port 50050 in logs = confirmed CS teamserver. Common staging ports: 80, 443, 8443, 4444. Unusual high ports (31337, 1337) = script kiddies.","Do NOT block the C2 yet if you are still scoping. First determine: what other hosts are beaconing to the same C2? Block prematurely = attacker switches to backup C2.")}
+      ${pbPhase(2,"#f87171","Scope the Compromise","5-20 min",[
+        {icon:"🗺️",title:"Hunt for other beaconing hosts",detail:"Query firewall/proxy/SIEM: any other internal host connecting to the same C2 IP/domain in last 7 days? This reveals full campaign scope."},
+        {icon:"💉",title:"Is the beacon injected?",detail:"If beaconing process is a legitimate Windows binary (svchost, explorer, notepad): beacon is injected into it (process injection). The actual malware may not be on disk."},
+        {icon:"📡",title:"Cobalt Strike beacon analysis",detail:"If CS suspected: extract beacon config using: cs-decrypt-metadata, BeaconEye, or dump process memory → parse with CobaltStrikeParser. Config reveals: sleeptime, jitter, all C2 addresses."},
+        {icon:"🔑",title:"What commands have been run?",detail:"Check EDR process creation history for the beaconing host: what commands executed FROM the beaconing process? cmd.exe? powershell? net commands? File operations?"},
+        {icon:"📋",title:"Threat intel correlation",detail:"Search C2 IP/domain in: ThreatFox (known C2 infrastructure), MalwareBazaar (linked samples), OTX (pulses), any existing intel on the threat actor running this C2."},
+      ],"Shodan.io can reveal if the C2 IP is running Cobalt Strike HTTPS listener: look for default SSL cert (Malleable C2 profile) or default HTTP 404 page with specific body hash.","Active C2 with no lateral movement yet = golden opportunity. You caught it early. Isolate quietly and let IR analyze before the attacker notices and pivots.")}
+      ${pbPhase(3,"#fbbf24","Controlled Containment","20-35 min",[
+        {icon:"🔌",title:"Isolate beaconing hosts via EDR",detail:"Use EDR network isolation (not physical cable) — maintains EDR telemetry while cutting off C2 channel. Isolate ALL confirmed beaconing hosts simultaneously."},
+        {icon:"🚫",title:"Block C2 infrastructure",detail:"Add C2 IP + any related domains to: firewall deny list, DNS blocklist, proxy blocklist, EDR IOC list. Monitor for fallback C2 channels."},
+        {icon:"📸",title:"Memory capture before remediation",detail:"Capture full memory dump of beaconing process: winpmem, Magnet RAM Capture, or EDR memory acquisition. Beacon config + injected shellcode = critical forensic evidence."},
+        {icon:"🔍",title:"Look for backup C2 channels",detail:"After primary C2 blocked: does host immediately try new IP/domain? Check DNS queries after block. Sophisticated actors have multiple C2 redirectors."},
+        {icon:"📋",title:"Submit C2 IOCs to threat intel",detail:"After containment: submit C2 IPs/domains to ThreatFox, OTX, share with sector ISAC. Help others detect same infrastructure."},
+      ],"Memory forensics on the beaconing process often reveals: all C2 addresses (primary + backup), sleep time, beacon ID, operator commands run, staged payloads waiting.")}
+      ${pbPhase(4,"#34d399","Eradication & Recovery","After containment",[
+        {icon:"🧹",title:"Full host remediation",detail:"Re-image all beaconing hosts from known-good image. Do not attempt to clean — beacons use in-memory techniques and leave no reliable on-disk artifact to remove."},
+        {icon:"🔑",title:"Full credential rotation",detail:"All credentials that existed on beaconing hosts are compromised. Rotate everything: domain accounts, local accounts, service accounts, API keys, certificates."},
+        {icon:"🏗️",title:"Find and close initial access vector",detail:"How did the beacon get installed? Email? Drive-by download? Vulnerability exploitation? Supply chain? Close the door before re-imaging or attacker returns via same path."},
+      ],"Cobalt Strike beacons can survive re-imaging if the attacker also has persistence via firmware, UEFI implant, or network device compromise. Check network infrastructure too.")}
+    </div>`,
+
+    dlp_alert: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.25);color:#fde68a;">
+        🛡️ Most DLP alerts are false positives — BUT the ones that are real are critical. Fast accurate triage separates SOC heroes from alert fatigue casualties.
+      </div>
+      ${pbPhase(1,"#fbbf24","Classify the DLP Alert","0-5 min",[
+        {icon:"📋",title:"What policy triggered?",detail:"PII (SSN/DOB/passport)? PCI (credit card numbers)? PHI (health data)? IP (source code/trade secret)? Confidential classification label? Each has different regulatory impact."},
+        {icon:"📤",title:"What was the action?",detail:"Email to external? USB copy? Cloud upload (Dropbox/personal Drive)? Print? Screenshot? Copy-paste to browser? Each channel has different risk profile."},
+        {icon:"👤",title:"Who triggered it?",detail:"Which user? What is their role? Do they have legitimate business need to handle this data type? Finance users sending financial data externally may be legitimate."},
+        {icon:"📁",title:"What data was involved?",detail:"File name, data type, volume (10 SSNs vs 10,000 SSNs = completely different severity), sensitivity label if applied. Is this a sample (test) or real production data?"},
+        {icon:"🎯",title:"What was the destination?",detail:"Internal email forward? External partner domain (may be authorized)? Personal email? Unknown cloud storage? Dark web paste? Destination determines urgency."},
+      ],"Context is everything in DLP. An HR manager emailing 5 employee SSNs to a payroll vendor = likely legitimate. Same person emailing to personal Gmail = high risk.","High DLP alert volume from one user = possible staging for exfiltration OR poorly configured rules. Check both possibilities before acting.")}
+      ${pbPhase(2,"#38bdf8","Verify & Enrich","5-15 min",[
+        {icon:"✅",title:"Check for authorized exception",detail:"Is there a data handling exception or business justification on file? Check DLP exception management system, HR records, legal authorizations, vendor agreements."},
+        {icon:"📧",title:"Analyze the destination",detail:"External email domain: is it a known business partner? Run domain through VT + WHOIS (new domain = suspicious). Personal email (gmail/yahoo) = higher risk."},
+        {icon:"🕐",title:"Check time and behavior context",detail:"Business hours or 3am? Is this consistent with their normal data access patterns? Sudden bulk access to sensitive data they rarely touch = suspicious."},
+        {icon:"🔍",title:"Preview the content if authorized",detail:"With appropriate authorization: view the DLP-intercepted content. Confirm it actually contains sensitive data (many DLP alerts are pattern-match false positives — 'SSN' in a document about tax forms)."},
+        {icon:"📊",title:"Check user's recent activity",detail:"Has this user had other DLP alerts recently? Is there a resignation or HR action? Recent access to unusual data repositories? Cross-correlate with UEBA/UBA if available."},
+      ],"DLP pattern matching has high false positive rate for SSN/CC formats — '123-45-6789' matches SSN pattern but may be a product code. Always verify content is actually sensitive.","Never access the actual content of intercepted communications without appropriate legal authorization and privacy review.")}
+      ${pbPhase(3,"#ef4444","Response Action","15-30 min",[
+        {icon:"⛔",title:"Block if clearly malicious",detail:"Personal email + mass PII + off-hours + no business justification: block the transfer if DLP can intercept. Notify user and manager. Escalate to insider threat process."},
+        {icon:"🔍",title:"Investigate if ambiguous",detail:"Contact user's manager (not user directly) to verify business legitimacy. Check contract/vendor list for the destination domain."},
+        {icon:"✅",title:"Close if legitimate",detail:"Document: who verified, what business justification exists, whether data handling followed policy. Tune rule to reduce future FP if pattern is legitimate business process."},
+        {icon:"⚖️",title:"Notify Legal if breach suspected",detail:"Confirmed unauthorized PII/PHI/PCI transfer: notify Legal immediately. Regulatory notification clock may have started. GDPR: 72h. HIPAA: 60 days. PCI: immediate."},
+        {icon:"📊",title:"Tune the DLP rule",detail:"Was this a true positive or false positive? Document in DLP rule management. Adjust threshold/pattern to reduce FP while keeping TP detection."},
+      ],"Principle: investigate quietly. Do not alert the user until Legal/HR approves — especially if insider threat is suspected.")}
+    </div>`,
+
+    vuln_exploit: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.25);color:#fca5a5;">
+        💥 Distinguish: attempted exploit (IDS signature) vs confirmed exploitation (payload delivered + code executed). Most IDS alerts = attempted. Confirmed = critical.
+      </div>
+      ${pbPhase(1,"#ef4444","Classify Attempt vs Success","0-5 min",[
+        {icon:"🔍",title:"What is the detection source?",detail:"IDS/IPS signature (network)? WAF alert? SIEM correlation rule? EDR behavioral detection? Agent-based detection is closer to confirmed than network-based pattern matching."},
+        {icon:"🎯",title:"Which CVE / vulnerability?",detail:"Identify the CVE. Check: NVD CVSS score (critical ≥9.0 = priority), exploit availability (ExploitDB, Shodan CVE, GreyNoise CVE trends), CISA KEV catalog (actively exploited?)."},
+        {icon:"💻",title:"What is the target?",detail:"Which host/application was targeted? Is it internet-facing? Is it patched against this CVE? Check patch status in vulnerability scanner (Tenable/Qualys)."},
+        {icon:"✅",title:"Was the target vulnerable?",detail:"If target is PATCHED for this CVE: likely attempted but failed. If UNPATCHED: assume exploitation succeeded until proven otherwise."},
+        {icon:"📋",title:"Check WAF/IPS action",detail:"Was the attempt BLOCKED by WAF/IPS or did it PASS THROUGH? Pass-through on vulnerable target = confirmed exploitation attempt, assume success."},
+      ],"CISA Known Exploited Vulnerabilities (KEV) catalog = definitive list of CVEs actively exploited in the wild. If your CVE is on KEV list: treat as CONFIRMED exploitation.","Network IDS signatures have high false positive rate. A signature firing does NOT confirm successful exploitation — you must check if target was vulnerable AND if payload was delivered.")}
+      ${pbPhase(2,"#f87171","Confirm Exploitation Status","5-20 min",[
+        {icon:"🔍",title:"Check target host for indicators",detail:"EDR: any new processes spawned by the application (web server, VPN appliance, Exchange)? Webshell detection? New files written to web directory? Outbound connection from the app process?"},
+        {icon:"📡",title:"Post-exploitation network activity?",detail:"After the exploit attempt: did the target host start beaconing? New DNS queries? Outbound connections to external IP from the application process? This confirms code execution."},
+        {icon:"🐚",title:"Webshell check",detail:"For web application exploits: check web directories for new .php/.aspx/.jsp files created around exploit time. Check access logs for successful requests to unknown files."},
+        {icon:"📋",title:"Application logs review",detail:"Check application logs (IIS/Apache/Nginx, Exchange, VPN logs) for: error messages indicating exploit attempt, SQL error output, abnormal HTTP responses (500 errors on specific paths)."},
+        {icon:"🔧",title:"Shodan/Censys fingerprint",detail:"Is this specific version of the application exposed to the internet? Shodan CVE search: shodan.io/search?query=vuln:CVE-XXXX-XXXX — how many globally exposed?"},
+      ],"A new .php file in the web root with names like 'shell.php', 'cmd.php', 'ws.php', 'info.php' = confirmed webshell. Scan ALL web directories for recently created files.")}
+      ${pbPhase(3,"#fbbf24","Containment","20-45 min",[
+        {icon:"🚫",title:"Block attacker IPs",detail:"Add attacker source IPs to WAF/firewall. If Shodan/FOFA shows mass scanning campaign: consider temporary geo-block for countries with no business."},
+        {icon:"🔒",title:"Isolate if exploitation confirmed",detail:"If post-exploitation activity confirmed: isolate host via EDR immediately. Take memory capture before any remediation."},
+        {icon:"🔧",title:"Emergency patch or compensating control",detail:"If unpatched: apply patch IMMEDIATELY. If patch unavailable: virtual patch via WAF rule, disable the feature, or take offline. Zero-day = compensating control only."},
+        {icon:"🌐",title:"WAF rule implementation",detail:"Deploy specific WAF rule for the exploit payload pattern. Test rule in log-only mode first to verify it catches the attack without breaking legitimate traffic."},
+      ],"For zero-days: notify the vendor. CISA has a 24/7 line for critical infrastructure. CVE.org allows CNA-level reporting. Public disclosure after vendor is notified.")}
+    </div>`,
+
+    webapp_attack: () => `<div class="pb-section">
+      ${pbPhase(1,"#f87171","Identify Attack Type","0-5 min",[
+        {icon:"💉",title:"SQL Injection",detail:"WAF/IDS alerts on: UNION SELECT, OR '1'='1', --comment, xp_cmdshell, INFORMATION_SCHEMA in request. If successful: database data access or command execution."},
+        {icon:"📜",title:"XSS (Cross-Site Scripting)",detail:"<script> tags, onerror=, javascript: URIs, alert() in parameters. Stored XSS = persistent in database. Reflected = in URL parameters. DOM = client-side only."},
+        {icon:"🚪",title:"Path Traversal / LFI/RFI",detail:"../../../etc/passwd, ..\\..\\..\\windows\\system32 in file parameters. LFI = local file read. RFI = include remote URL (code execution if server interprets it)."},
+        {icon:"🔓",title:"Authentication/Authorization bypass",detail:"Accessing /admin/ without auth? Horizontal escalation (user A accessing user B's data)? JWT manipulation? IDOR (changing ID=1 to ID=2 to see another user's data)?"},
+        {icon:"💣",title:"SSRF / XXE",detail:"SSRF: server making requests to internal IPs via user input (169.254.169.254 = AWS metadata). XXE: XML external entity in file upload/API = internal file read."},
+      ],"OWASP Top 10 covers 80% of web attacks. Use ModSecurity/AWS WAF OWASP CRS — blocks SQLi, XSS, Path Traversal, SSRF out of the box.")}
+      ${pbPhase(2,"#fbbf24","Assess Impact","5-20 min",[
+        {icon:"📊",title:"Was the attack successful?",detail:"HTTP 200 responses to exploit attempts = potential success. 403/400/500 = blocked or error. Check response SIZE — large response to SQLi = data returned."},
+        {icon:"💾",title:"Database access check",detail:"For confirmed SQLi: check DB query logs for unusual queries. Check for: data export queries (SELECT * FROM users), admin function calls (xp_cmdshell), large result sets."},
+        {icon:"📁",title:"File system access check",detail:"For path traversal/LFI: what files were requested? /etc/passwd, /etc/shadow, .env, web.config, database.yml, wp-config.php, .htpasswd? These expose credentials."},
+        {icon:"🌐",title:"Internal network probe (SSRF)",detail:"For SSRF: check server-side logs for connections to 169.254.169.254 (AWS metadata), 10.x.x.x or 192.168.x.x (internal resources), file:// URIs."},
+        {icon:"🔑",title:"Credential/session exposure",detail:"Did attacker extract API keys, database credentials, session tokens? Check /env, /config, /.git, /backup, /.env for sensitive file exposure."},
+      ],"Response body analysis: large 200 OK response to SQLi = data was returned. Tool: Burp Suite Collaborator logs. Check proxy/WAF for response body inspection.")}
+      ${pbPhase(3,"#ef4444","Containment & Remediation","20-60 min",[
+        {icon:"🚫",title:"Block attacker at WAF/CDN",detail:"IP block, rate limiting on attack paths, challenge suspicious traffic (CAPTCHA). If under active attack: temporarily block entire country/ASN if business impact is acceptable."},
+        {icon:"🔧",title:"Virtual patch",detail:"Deploy WAF rule for specific payload. Test in log mode first. OWASP Top 10 covers 80% of web attacks. Use ModSecurity/AWS WAF OWASP CRS: custom rule targeting the specific parameter and payload pattern."},
+        {icon:"🔑",title:"Rotate exposed credentials",detail:"If .env, config files, or database credentials were accessed: rotate ALL secrets immediately. Check secrets manager — have any been used by the attacker?"},
+        {icon:"🛠️",title:"Code fix (with dev team)",detail:"Long-term: parameterized queries for SQLi, output encoding for XSS, allowlist for path traversal, disable XXE in XML parsers. Schedule emergency fix sprint."},
+        {icon:"📋",title:"Review web server logs",detail:"Full review of access logs for the attack window + 7 days prior. Look for reconnaissance: forced browsing, directory enumeration, parameter fuzzing before the alert."},
+      ],"Most web app attacks are preceded by reconnaissance: scanning for /admin, /backup, /phpinfo.php, /.git, /.env. Attackers probe before attacking. Check for prior recon activity.")}
+    </div>`,
+
+    supply_chain: () => `<div class="pb-section">
+      <div class="pb-verdict-bar" style="background:rgba(239,68,68,0.2);border:2px solid #ef4444;color:#fca5a5;">
+        🔗 Supply chain attacks are extremely high impact — one vendor compromise = thousands of victims. This requires executive involvement and potentially public disclosure.
+      </div>
+      ${pbPhase(1,"#ef4444","Immediate Assessment","0-15 min",[
+        {icon:"🔍",title:"Identify the compromised component",detail:"What exactly is affected? Software package (npm/PyPI/NuGet)? SaaS vendor? Managed service provider (MSP)? Hardware firmware? Build system? CI/CD pipeline?"},
+        {icon:"📦",title:"Software package compromise",detail:"Malicious npm/pip/nuget package: check package name for typosquatting. Check PUBLISHED DATE vs when you installed — new version after long gap is suspicious. Check package dependencies."},
+        {icon:"🏢",title:"Vendor/MSP compromise",detail:"Is your MSP/vendor announcing a breach? Check their status page, Twitter/X, security advisories. SolarWinds, Kaseya, 3CX patterns: vendor's software is the attack vector."},
+        {icon:"💻",title:"Identify all affected systems",detail:"Where is this component deployed? Which applications use this library? Which clients are managed by the affected MSP? Build a complete impact inventory immediately."},
+        {icon:"⚡",title:"Check for active exploitation",detail:"Are affected systems already compromised? Check: new processes from the affected software, unexpected network connections, new files created by the vendor agent."},
+      ],"SolarWinds lesson: attackers were in networks for 9+ months via the compromised update. Check ALL systems that received updates from affected vendor in the past 12 months.","Treat as breach until proven otherwise. The nature of supply chain attacks = you may have been compromised for weeks/months before discovery.")}
+      ${pbPhase(2,"#f87171","Scope & Contain","15-60 min",[
+        {icon:"🗺️",title:"Inventory all affected installations",detail:"CMDB/asset database query: where is the affected software/agent installed? Every instance must be accounted for. This becomes your containment list."},
+        {icon:"🔌",title:"Isolate MSP connectivity",detail:"If MSP is compromised: immediately revoke all MSP remote access credentials, VPN certificates, and API keys. Block MSP management traffic at firewall level."},
+        {icon:"📦",title:"Lock package manager",detail:"For npm/pip/nuget: pin ALL package versions in requirements.txt/package-lock.json. Block access to affected package. Remove from local npm/pip cache."},
+        {icon:"🔍",title:"Hunt for IOCs from vendor advisory",detail:"Get IOC list from the affected vendor. Search SIEM/EDR for all IOCs (file hashes, C2 IPs/domains, process names) across ALL systems — not just affected ones."},
+        {icon:"🔑",title:"Rotate credentials accessible to vendor",detail:"ANY credential the vendor's software/agent could have accessed: rotate immediately. API keys, service account passwords, certificates, cloud IAM keys."},
+      ],"CISA has a dedicated supply chain security team. For major vendor compromises, notify CISA — they coordinate across affected organizations and share intelligence.")}
+      ${pbPhase(3,"#fbbf24","Investigation","1-72 hrs",[
+        {icon:"🕰️",title:"Establish compromise timeline",detail:"When was the malicious version first deployed in your environment? What could the attacker have done in that window? This is your breach assessment window."},
+        {icon:"🔍",title:"Forensic investigation of affected systems",detail:"Memory forensics, process tree analysis, network connection history on all affected systems. Look for: lateral movement, credential theft, data exfil, persistence installed."},
+        {icon:"📊",title:"Data impact assessment",detail:"What data could the attacker have accessed via the compromised component? Database credentials? API keys? Email content? File shares? Customer data?"},
+        {icon:"⚖️",title:"Legal and regulatory notification",detail:"Supply chain breach may trigger notification obligations even if you are the victim. Consult Legal: GDPR, HIPAA, SEC Cyber rules (material incident disclosure within 4 days)."},
+      ],"For software supply chain: check if your own code/build system is compromised. Could attackers have used the compromised dependency to inject code into YOUR software?")}
+    </div>`,
+
+
+  };
+
+  // ── Render OSINT Guide ────────────────────────────────────────────────────
+  function renderOSINTGuide(tab) {
+    const container = document.getElementById("osint-guide-content");
+    if (!container) return;
+    const fn = OSINT_GUIDE[tab];
+    container.innerHTML = fn ? fn() : '<div style="padding:12px;color:var(--muted);">Select a category above.</div>';
+    // Wire new guide blocks
+    container.querySelectorAll(".guide-block-head").forEach(h => {
+      h.onclick = () => h.parentElement.classList.toggle("open");
+    });
+  }
+
+  // ── Render Playbook ───────────────────────────────────────────────────────
+  function renderPlaybook(tab) {
+    const container = document.getElementById("playbook-content");
+    if (!container) return;
+    const fn = PLAYBOOKS[tab];
+    container.innerHTML = fn ? fn() : '<div style="padding:12px;color:var(--muted);">Select a playbook above.</div>';
+    container.querySelectorAll(".pb-phase-head").forEach(h => {
+      h.onclick = () => h.parentElement.classList.toggle("open");
+    });
+  }
+
+  // ── Wire tabs ─────────────────────────────────────────────────────────────
+  (function initOSINTAndPlaybooks() {
+    document.querySelectorAll('.tab-btn[data-tab="utils"]').forEach(btn => {
+      btn.addEventListener("click", () => {
+        setTimeout(() => {
+          renderOSINTGuide("methodology");
+          renderPlaybook("phishing");
+          // Wire OSINT tab buttons
+          document.querySelectorAll(".osint-tab-btn").forEach(b => {
+            b.onclick = () => {
+              document.querySelectorAll(".osint-tab-btn").forEach(x => x.classList.remove("active"));
+              b.classList.add("active");
+              renderOSINTGuide(b.dataset.otab);
+            };
+          });
+          // Wire playbook tab buttons
+          document.querySelectorAll(".pb-tab-btn").forEach(b => {
+            b.onclick = () => {
+              document.querySelectorAll(".pb-tab-btn").forEach(x => x.classList.remove("active"));
+              b.classList.add("active");
+              renderPlaybook(b.dataset.pbtab);
+            };
+          });
+        }, 80);
+      });
+    });
+  })();
+
+
+
+})
