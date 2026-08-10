@@ -1509,6 +1509,95 @@
           </div>
         </div>
 
+      <!-- ══ ALERT TRIAGE REFERENCE ══════════════════════════════════════════ -->
+        <div class="utils-card" style="grid-column:1/-1;">
+          <div class="utils-card-head">🚨 Alert Triage — Red Flags &amp; Indicators (SOC L1/L2)</div>
+          <div id="triage-ref-content" style="display:flex;flex-direction:column;gap:0;">
+
+            <!-- Filter buttons -->
+            <div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 0 8px;">
+              <button class="triage-filter-btn active" data-cat="all" type="button">All</button>
+              <button class="triage-filter-btn" data-cat="network" type="button">🌐 Network</button>
+              <button class="triage-filter-btn" data-cat="endpoint" type="button">💻 Endpoint</button>
+              <button class="triage-filter-btn" data-cat="auth" type="button">🔐 Auth</button>
+              <button class="triage-filter-btn" data-cat="email" type="button">📧 Email</button>
+              <button class="triage-filter-btn" data-cat="cloud" type="button">☁️ Cloud</button>
+              <button class="triage-filter-btn" data-cat="ransomware" type="button">💀 Ransomware</button>
+              <button class="triage-filter-btn" data-cat="lateral" type="button">🔀 Lateral</button>
+            </div>
+
+            <div id="triage-cards-container" style="display:flex;flex-direction:column;gap:6px;max-height:600px;overflow-y:auto;"></div>
+          </div>
+        </div>
+
+        <!-- ══ SOC QUERIES REFERENCE ═════════════════════════════════════════════ -->
+        <div class="utils-card" style="grid-column:1/-1;">
+          <div class="utils-card-head">🔎 SOC Query Library — KQL · SPL · ELK · Sigma (THM SOC L1/L2)</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 0;">
+            <button class="soc-qry-btn active" data-qtype="kql"   type="button">🔷 KQL (Sentinel)</button>
+            <button class="soc-qry-btn" data-qtype="spl"   type="button">🔴 SPL (Splunk)</button>
+            <button class="soc-qry-btn" data-qtype="elk"   type="button">🟡 ELK/Elastic</button>
+            <button class="soc-qry-btn" data-qtype="sigma" type="button">Σ Sigma</button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 0 8px;">
+            <button class="soc-qry-cat active" data-qcat="all"       type="button">All</button>
+            <button class="soc-qry-cat" data-qcat="process"    type="button">⚙️ Process</button>
+            <button class="soc-qry-cat" data-qcat="network"    type="button">🌐 Network</button>
+            <button class="soc-qry-cat" data-qcat="auth"       type="button">🔐 Auth</button>
+            <button class="soc-qry-cat" data-qcat="persistence"type="button">📌 Persistence</button>
+            <button class="soc-qry-cat" data-qcat="lateral"    type="button">🔀 Lateral</button>
+            <button class="soc-qry-cat" data-qcat="exfil"      type="button">📤 Exfil</button>
+            <button class="soc-qry-cat" data-qcat="ransomware" type="button">💀 Ransomware</button>
+          </div>
+          <div id="soc-query-container" style="display:flex;flex-direction:column;gap:6px;max-height:650px;overflow-y:auto;"></div>
+        </div>
+
+        <!-- ══ OSINT INVESTIGATION GUIDE ════════════════════════════════════════ -->
+        <div class="utils-card" style="grid-column:1/-1;">
+          <div class="utils-card-head">🔭 OSINT Investigation Guide — Methodology &amp; Techniques</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 0 10px;">
+            <button class="osint-tab-btn active" data-otab="methodology" type="button">📋 Methodology</button>
+            <button class="osint-tab-btn" data-otab="ioc_enrichment" type="button">🔬 IOC Enrichment</button>
+            <button class="osint-tab-btn" data-otab="person" type="button">👤 Person OSINT</button>
+            <button class="osint-tab-btn" data-otab="org" type="button">🏢 Org/Domain OSINT</button>
+            <button class="osint-tab-btn" data-otab="social" type="button">📱 Social Media</button>
+            <button class="osint-tab-btn" data-otab="threat_actor" type="button">🎭 Threat Actor Profiling</button>
+            <button class="osint-tab-btn" data-otab="geoint" type="button">🗺️ GEOINT</button>
+            <button class="osint-tab-btn" data-otab="darkweb" type="button">🌑 Dark Web</button>
+            <button class="osint-tab-btn" data-otab="opsec" type="button">🛡️ Analyst OPSEC</button>
+          </div>
+          <div id="osint-guide-content" style="min-height:200px;"></div>
+        </div>
+
+        <!-- ══ ALERT INVESTIGATION PLAYBOOKS ════════════════════════════════════ -->
+        <div class="utils-card" style="grid-column:1/-1;">
+          <div class="utils-card-head">📖 Alert Investigation Playbooks — Step-by-Step Handlers</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 0 10px;">
+            <button class="pb-tab-btn active" data-pbtab="phishing" type="button">📧 Phishing</button>
+            <button class="pb-tab-btn" data-pbtab="malware" type="button">🦠 Malware/Endpoint</button>
+            <button class="pb-tab-btn" data-pbtab="network" type="button">🌐 Suspicious Network</button>
+            <button class="pb-tab-btn" data-pbtab="account" type="button">🔐 Account Compromise</button>
+            <button class="pb-tab-btn" data-pbtab="ransomware" type="button">💀 Ransomware</button>
+            <button class="pb-tab-btn" data-pbtab="insider" type="button">🕵️ Insider Threat</button>
+            <button class="pb-tab-btn" data-pbtab="cloud" type="button">☁️ Cloud Incident</button>
+            <button class="pb-tab-btn" data-pbtab="lateral" type="button">🔀 Lateral Movement</button>
+            <button class="pb-tab-btn" data-pbtab="fp_handling" type="button">✅ False Positive</button>
+            <button class="pb-tab-btn" data-pbtab="escalation" type="button">🚨 Escalation</button>
+            <button class="pb-tab-btn" data-pbtab="reporting" type="button">📝 Reporting</button>
+            <button class="pb-tab-btn" data-pbtab="impossible_travel" type="button">✈️ Impossible Travel</button>
+            <button class="pb-tab-btn" data-pbtab="mfa_fatigue" type="button">📱 MFA Fatigue</button>
+            <button class="pb-tab-btn" data-pbtab="brute_force" type="button">🔨 Brute Force</button>
+            <button class="pb-tab-btn" data-pbtab="exfiltration" type="button">📤 Data Exfil</button>
+            <button class="pb-tab-btn" data-pbtab="privesc" type="button">👑 Priv Escalation</button>
+            <button class="pb-tab-btn" data-pbtab="persistence" type="button">📌 Persistence</button>
+            <button class="pb-tab-btn" data-pbtab="c2_beacon" type="button">📡 C2/Beacon</button>
+            <button class="pb-tab-btn" data-pbtab="dlp_alert" type="button">🛡️ DLP Alert</button>
+            <button class="pb-tab-btn" data-pbtab="vuln_exploit" type="button">💥 Exploit Attempt</button>
+            <button class="pb-tab-btn" data-pbtab="webapp_attack" type="button">🌐 Web App Attack</button>
+            <button class="pb-tab-btn" data-pbtab="supply_chain" type="button">🔗 Supply Chain</button>
+          </div>
+          <div id="playbook-content" style="min-height:200px;"></div>
+        </div>
       </div>
     </div><!-- end tab-utils -->
 
