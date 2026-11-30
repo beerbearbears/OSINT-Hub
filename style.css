@@ -2219,3 +2219,15 @@ body.light .dt-fmt-btn.active { background: rgba(14,165,233,0.1); }
   display:flex; gap:8px; align-items:center; padding:8px 12px; margin-top:8px;
   border-radius:8px; font-size:11.5px; font-weight:700;
 }
+
+
+/* ── additions: Alert Write-up picker height cap + 2026 tool shelf ── */
+.aw-layout{ align-items:start; }
+.aw-sidebar{ max-height:75vh; }
+.aw-template-list{ min-height:0; overflow-y:auto; }
+@media (max-width:768px){ .aw-sidebar{ max-height:320px; } }
+.ts-shelf{ margin-top:14px; border:1px solid var(--border); border-radius:12px; padding:12px 14px; background:rgba(255,255,255,0.02); }
+.ts-title{ font-weight:800; font-size:13px; margin-bottom:8px; }
+.ts-group{ margin-top:8px; }
+.ts-head{ font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin-bottom:5px; }
+.ts-links{ display:flex; flex-wrap:wrap; gap:6px; }
