@@ -5519,7 +5519,7 @@ ${nextSteps.map((s,i)=>`  ${i+1}. ${s}`).join("\n")}`:""
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-4-6",
           max_tokens: 1200,
           system: systemPrompt,
           messages: [{ role:"user", content: userPrompt }],
@@ -5740,7 +5740,7 @@ Produce the triage assessment. Be specific to the values above — do not genera
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-4-6",
           max_tokens: 1000,
           system: systemPrompt,
           messages: [{ role: "user", content: userPrompt }],
@@ -5907,7 +5907,7 @@ Produce the triage assessment. Be specific to the values above — do not genera
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-4-6",
           max_tokens: 600,
           system: systemPrompt,
           messages: [{ role:"user", content: userPrompt }],
@@ -6078,10 +6078,10 @@ Produce the triage assessment. Be specific to the values above — do not genera
     // Email tools
     em_hunter:"https://hunter.io/",                    em_hibp:"https://haveibeenpwned.com/",
     em_intelbase:"https://intelbase.is/",               em_emailrep:"https://emailrep.io/",
-    em_epieos:"https://epieos.com/",                    em_intelx:"https://intelx.io/",
+    em_epieos:"https://epieos.com/",                    em_intelx:"https://intelx.io/", em_intelx2:"https://intelx.io/",
     em_phonebook:"https://phonebook.cz/",               em_dehashed:"https://dehashed.com/",              em_breach_dir:"https://breachdirectory.org/",
     em_tomba:"https://tomba.io/",                      em_mxtoolbox:"https://mxtoolbox.com/",
-    em_google:"https://www.google.com/",               em_intelx:"https://intelx.io/",
+    em_google:"https://www.google.com/",               em_intelx:"https://intelx.io/", em_intelx2:"https://intelx.io/",
     // CVE tools
     cve_nvd:"https://nvd.nist.gov/",                   cve_cveorg:"https://www.cve.org/",
     cve_cisa:"https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
@@ -6445,6 +6445,7 @@ Produce the triage assessment. Be specific to the values above — do not genera
     setHref("em_emailrep",   `https://emailrep.io/${er(email)}`);
     setHref("em_epieos",     `https://epieos.com/?q=${er(email)}&t=email`);
     setHref("em_intelx",     `https://intelx.io/?s=${er(email)}`);
+    setHref("em_intelx2", `https://intelx.io/?s=${er(email)}`);
     setHref("em_phonebook",  `https://phonebook.cz/email/?q=${er(email)}`);
     setHref("em_dehashed",   `https://dehashed.com/search?query=${er(email)}`);
     setHref("em_breach_dir",  `https://breachdirectory.org/email/${er(email)}`);
@@ -6452,6 +6453,7 @@ Produce the triage assessment. Be specific to the values above — do not genera
     setHref("em_mxtoolbox",   `https://mxtoolbox.com/SuperTool.aspx?action=mx%3a${e(dom)}&run=toolpage`);
     setHref("em_google",      `https://www.google.com/search?q=${e('"'+email+'"')}`);
     setHref("em_intelx",      `https://intelx.io/?s=${er(email)}`);
+    setHref("em_intelx2", `https://intelx.io/?s=${er(email)}`);
     injectCustomTools("email", email);
   }
 
@@ -7266,6 +7268,19 @@ Note: external OSINT may not return results for private IPs.</div>`;
     low:      { color: "#34d399", bg: "rgba(52,211,153,0.10)",  label: "LOW",      icon: "🟢" },
   };
 
+  // ── 2026 indicator additions ──
+  (() => {
+    const common = [
+      { pattern: /(?:I am not a robot|verify you are human|reCAPTCHA|Cloudflare.{0,20}(?:verification|Ray ID))/gi, sev:"high", label:"ClickFix / fake-CAPTCHA lure text in command", mitre:["T1204.004"] },
+      { pattern: /\b(?:ScreenConnect|AnyDesk|Atera|SimpleHelp|FleetDeck|TeamViewer|Splashtop|MeshAgent|NinjaRMM)\b/gi, sev:"medium", label:"RMM / remote-access tool reference", mitre:["T1219"] },
+      { pattern: /\b(?:RTCore64|gdrv|zam64|TrueSight|DBUtil_2_3|procexp152)\b/gi, sev:"critical", label:"Known vulnerable driver name (BYOVD / EDR killer)", mitre:["T1068","T1562.001"] },
+    ];
+    ["powershell","bash","vbs","js","python"].forEach(m => { if (THREAT_INDICATORS[m]) THREAT_INDICATORS[m].push(...common); });
+    if (THREAT_INDICATORS.powershell) THREAT_INDICATORS.powershell.push({ pattern: /\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^|\n]{0,200}\|\s*(?:iex|Invoke-Expression)/gi, sev:"critical", label:"irm/iwr piped to IEX — download-and-execute (ClickFix staple)", mitre:["T1059.001","T1105"] });
+    if (THREAT_INDICATORS.bash) THREAT_INDICATORS.bash.push({ pattern: /esxcli\s+vm\s+process\s+kill|vim-cmd\s+vmsvc\/power\.off/gi, sev:"critical", label:"ESXi VM kill/power-off (hypervisor ransomware)", mitre:["T1486","T1529"] });
+  })();
+
+
   function calcVerdict(hits) {
     if (!hits.length) return { label: "✅ CLEAN", color: "#34d399", score: 0 };
     if (hits.some(h => h.sev === "critical")) return { label: "🔴 MALICIOUS", color: "#f87171", score: hits.length };
@@ -7463,7 +7478,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              model: "claude-sonnet-4-20250514", max_tokens: 600,
+              model: "claude-sonnet-4-6", max_tokens: 600,
               system: "You are a malware analyst. Given a script and its detected indicators, explain in 150 words: 1) What this script does step by step, 2) Its likely purpose and threat level, 3) One key recommended action. Plain text only, no markdown.",
               messages: [{ role: "user", content: "Mode: " + effectiveMode.toUpperCase() + ", Verdict: " + verdict.label + ", Indicators: " + hits.slice(0,8).map(h=>h.label).join(", ") + ", MITRE: " + mitre.slice(0,5).join(", ") + ". Script (first 800 chars):\n" + scriptText.slice(0,800) }],
             }),
@@ -7800,6 +7815,24 @@ Note: external OSINT may not return results for private IPs.</div>`;
       "T1056":    "Input Capture",
       "T1204":    "User Execution",
       "T1497":    "Virtualization/Sandbox Evasion",
+      "T1204.004": "Malicious Copy and Paste (ClickFix)",
+      "T1219": "Remote Access Tools",
+      "T1490": "Inhibit System Recovery",
+      "T1486": "Data Encrypted for Impact",
+      "T1529": "System Shutdown/Reboot",
+      "T1558.003": "Kerberoasting",
+      "T1003.006": "DCSync",
+      "T1539": "Steal Web Session Cookie",
+      "T1550.004": "Web Session Cookie",
+      "T1111": "MFA Interception",
+      "T1566.004": "Spearphishing Voice",
+      "T1555.003": "Credentials from Web Browsers",
+      "T1098.001": "Additional Cloud Credentials",
+      "T1562.008": "Disable Cloud Logs",
+      "T1530": "Data from Cloud Storage",
+      "T1133": "External Remote Services",
+      "T1557": "Adversary-in-the-Middle",
+      "T1598": "Phishing for Information",
     };
     return names[tid] || tid;
   }
@@ -8142,7 +8175,100 @@ Note: external OSINT may not return results for private IPs.</div>`;
     },
   ];
 
-  const AW_FIELD_LABELS = {
+  // ── 2026 threat-landscape templates ─────────────────────────────
+  const AW_BASE = ["alert_id","alert_time"], AW_END = ["verdict","analyst","notes"];
+  const NT = (id, platform, icon, name, severity, mitre, desc, f, triage_steps, recommendations, hunt) =>
+    ({ id, platform, icon, name, severity, mitre, desc, fields:[...AW_BASE, ...f, ...AW_END], triage_steps, recommendations, hunt, isNew:true });
+  AW_TEMPLATES.push(
+    NT("n_clickfix","defender","📋","ClickFix / Fake CAPTCHA (paste-and-run)","high",
+      ["T1204.004","T1059.001","T1218.005","T1105"],
+      "User was lured by a fake CAPTCHA or 'fix' page into pasting a command into Win+R, Terminal or PowerShell. Now a top delivery technique; usually drops an infostealer or RAT and leaves no email artifact.",
+      ["hostname","username","lure_url","search_term_or_referrer","pasted_command","parent_process","payload_url","payload_hash"],
+      ["Recover the pasted command (RunMRU, PowerShell 4104, process cmdline) and decode it","Find the lure: browser history, SEO-poisoned search term, referrer","Trace payload URL > hash > process tree; check for infostealer follow-on","Scope other hosts for the same command, domain or hash"],
+      ["Isolate host if payload ran; reset saved passwords and revoke sessions","Block lure and payload domains; restrict Win+R / script hosts where feasible","Add user-awareness on 'verify you are human' paste prompts"],
+      "DeviceProcessEvents | where InitiatingProcessFileName =~ \"explorer.exe\" and FileName in~ (\"powershell.exe\",\"mshta.exe\",\"cmd.exe\",\"wscript.exe\") and ProcessCommandLine has_any (\"iex\",\"irm\",\"http\",\"-enc\")  // also: DeviceRegistryEvents where RegistryKey has \"Explorer\\\\RunMRU\""),
+    NT("n_devicecode","sentinel","🔑","Device Code Phishing / ConsentFix (OAuth token theft)","high",
+      ["T1528","T1566.002","T1078.004","T1550.001"],
+      "Attacker tricks the user into approving a device-code or OAuth authorization on a legitimate Microsoft page, yielding tokens without a password or MFA prompt. Often paired with vishing.",
+      ["upn","src_ip","app_display_name","auth_protocol","user_agent","consent_granted","new_mfa_method","post_signin_activity"],
+      ["Confirm the sign-in used the device-code flow and whether the user started it","Review app/client ID and scopes; check for new OAuth consents","Look for follow-on: Graph mailbox access, new MFA methods, inbox rules, downloads","Pivot on IP/ASN and the lure (call, email, QR)"],
+      ["Revoke refresh tokens/sessions; remove malicious consents and MFA methods","Block device-code flow with Conditional Access except where required","Require phishing-resistant MFA and compliant devices for sensitive apps"],
+      "SigninLogs | where AuthenticationProtocol =~ \"deviceCode\" | project TimeGenerated, UserPrincipalName, IPAddress, AppDisplayName, Location, ResultType"),
+    NT("n_aitm","sentinel","🪝","AiTM Phishing / Session Cookie Theft","critical",
+      ["T1539","T1550.004","T1557","T1111"],
+      "Reverse-proxy phishing kit relays the real login and steals the authenticated session, defeating SMS/app-based MFA. Typically followed by inbox rules, BEC and MFA registration.",
+      ["upn","phish_url","signin_ip","normal_user_ip","session_reuse_ip","user_agent","inbox_rule_created","bec_activity"],
+      ["Identify the phishing mail/URL and whether credentials were submitted","Compare token-issuance IP with later session IPs (token replay)","Check Entra risk detections (anomalous token, attacker-in-the-middle)","Review mailbox rules, forwarding, OAuth apps and MFA changes after sign-in"],
+      ["Revoke sessions, reset password, re-register MFA","Delete inbox rules/forwarding; hunt other recipients of the lure","Move to phishing-resistant MFA (FIDO2/passkeys) with token protection / CAE"],
+      "AADUserRiskEvents | where RiskEventType in (\"anomalousToken\",\"tokenIssuerAnomaly\",\"attackerinTheMiddle\")  // then: OfficeActivity | where Operation in (\"New-InboxRule\",\"Set-InboxRule\")"),
+    NT("n_infostealer","crowdstrike","🧲","Infostealer Execution (Lumma / StealC / Vidar-style)","high",
+      ["T1555.003","T1539","T1005","T1041"],
+      "A non-browser process accessed browser credential or cookie stores and staged data for exfiltration. Stolen sessions and cloud credentials commonly precede ransomware or SaaS data theft.",
+      ["hostname","username","process","file_path","file_hash_sha256","delivery_vector","c2_ip_domain","accounts_at_risk"],
+      ["Confirm credential/cookie store access by a non-browser process","Identify delivery: ClickFix, cracked software, malvertising, trojanized installer","Inventory exposure: saved passwords, session cookies, wallets, SSO/cloud tokens","Identify exfil destination (C2, Telegram) and block it"],
+      ["Isolate host; reimage if an unknown loader persisted","Reset passwords AND revoke sessions/tokens for every account used on the host","Check exposed SaaS/cloud admin accounts for follow-on logins"],
+      "DeviceFileEvents | where FolderPath has_any (\"\\\\Chrome\\\\User Data\",\"\\\\Edge\\\\User Data\",\"\\\\Firefox\\\\Profiles\") and FileName in~ (\"Login Data\",\"Cookies\",\"Web Data\",\"logins.json\",\"key4.db\") and InitiatingProcessFileName !in~ (\"chrome.exe\",\"msedge.exe\",\"firefox.exe\")"),
+    NT("n_vishing","sentinel","📞","Help Desk Vishing / MFA Reset Abuse","critical",
+      ["T1566.004","T1078","T1621","T1219"],
+      "Caller (phone or Teams) impersonates an employee or IT to get a password/MFA reset or remote-support session. Used by Scattered Spider / ShinyHunters-style crews; can reach hypervisor encryption in under 24 hours.",
+      ["upn","caller_claimed_identity","contact_channel","reset_actions","new_mfa_method","rmm_session_granted","src_ip","follow_on_activity"],
+      ["Pull the help-desk ticket/call record: who called, identity claimed, verification used","Review audit logs: password reset, MFA added/removed, SSPR","Check for RMM/remote-support sessions or Teams calls from a lookalike tenant","Review activity after reset: VPN/SaaS logins, role changes, bulk data access"],
+      ["Lock account, revoke sessions, restore MFA after strong verified identity check","Require callback to a known number plus manager approval for resets","Hunt other users hit in the same window (email bombing + Teams call pattern)"],
+      "AuditLogs | where OperationName has_any (\"Reset password\",\"User registered security info\",\"Admin registered security info\",\"Delete security info\") | project TimeGenerated, OperationName, InitiatedBy, TargetResources"),
+    NT("n_rmm","defender","🖥","Rogue RMM Tool (ScreenConnect / AnyDesk / SimpleHelp / FleetDeck)","high",
+      ["T1219","T1133","T1105","T1071"],
+      "Legitimate remote-management software installed outside change control, used as a covert C2/persistence channel. RMM abuse appears in roughly a third of identifiable incidents in recent reporting.",
+      ["hostname","username","rmm_product","install_path","installer_source","relay_domain_or_instance","installed_by","change_ticket"],
+      ["Check against the approved RMM list and change tickets","Identify installer source (email link, vishing, fake update) and relay domain/instance ID","Review sessions and commands run through the tool","Scope other hosts with the same product or instance ID"],
+      ["Uninstall, isolate, block relay domains and unapproved RMM binaries (AppLocker/WDAC)","Rotate credentials exposed during sessions","Maintain an allow-list of sanctioned RMM instances"],
+      "DeviceProcessEvents | where FileName has_any (\"ScreenConnect.ClientService.exe\",\"AnyDesk.exe\",\"SimpleHelp\",\"MeshAgent.exe\",\"Atera\") | summarize hosts=dcount(DeviceName) by FileName"),
+    NT("n_edge","generic","🚪","SSL VPN / Edge Device Compromise (Fortinet, Ivanti, SonicWall, Cisco, Palo Alto)","critical",
+      ["T1190","T1133","T1078","T1505.003"],
+      "Internet-facing VPN, firewall or management appliance exploited or logged into with stolen/reused credentials. These devices usually have no EDR, so detection relies on network and auth logs.",
+      ["device_name","vendor_model","firmware_version","cve","src_ip","auth_events","config_changes","new_admin_accounts","internal_hosts_reached","webshell_found"],
+      ["Check vendor advisories and CISA KEV against the device version","Review VPN auth: password reuse, MFA resets, geo/ASN anomalies, new accounts","Look for web shells, config exports, new admins, tunnels, odd outbound traffic","Trace which internal hosts the VPN session reached (SMB/RDP/LDAP)"],
+      ["Patch on an emergency cadence; rotate all credentials and certs stored on the device","Force MFA re-enrollment; restrict VPN users to least-privilege segments","If persistence is found, rebuild from a known-good image"],
+      "index=vpn action=success | stats dc(src_ip) as ips dc(src_country) as countries values(src_ip) by user | where countries>1"),
+    NT("n_byovd","crowdstrike","🛡","BYOVD / EDR Killer (vulnerable driver load)","critical",
+      ["T1068","T1562.001","T1543.003"],
+      "Attacker loads a signed-but-vulnerable kernel driver to terminate AV/EDR before deploying ransomware. Treat as an active intrusion until proven otherwise.",
+      ["hostname","username","driver_name","driver_path","driver_hash","service_created","security_tools_stopped","parent_process"],
+      ["Identify the driver (check LOLDrivers) and the service created to load it","Determine which security processes/services were terminated","Identify the loader process and how it arrived","Check for ransomware staging: shadow copy deletion, mass file ops, RMM"],
+      ["Isolate immediately; defense tampering usually precedes encryption","Block the driver hash via WDAC vulnerable-driver blocklist; enable HVCI","Re-enable protection with tamper protection and start full IR"],
+      "DeviceEvents | where ActionType == \"DriverLoad\" and FileName in~ (\"RTCore64.sys\",\"gdrv.sys\",\"zam64.sys\",\"DBUtil_2_3.sys\")"),
+    NT("n_ad","splunk","🎟","Kerberoasting / DCSync / AD Credential Theft","high",
+      ["T1558.003","T1003.006","T1087.002"],
+      "Mass service-ticket requests with weak encryption (Kerberoasting) or directory replication requests from a non-DC account (DCSync), used to harvest service-account and domain credentials.",
+      ["src_host","account_used","spn_targeted","encryption_type","replication_event","dc_name","accounts_exposed"],
+      ["Kerberoast: Event 4769 with RC4 (0x17) for many SPNs from one account","DCSync: Event 4662 with replication GUIDs from a non-DC account","Identify source host/account and how it got those rights","Assess exposed accounts (krbtgt, service, admin) and any ticket forgery"],
+      ["Isolate source host; reset exposed service-account passwords (use gMSA); double-reset krbtgt after DCSync","Enforce AES-only Kerberos; remove replication rights from non-DCs","Hunt follow-on lateral movement using new tickets"],
+      "index=wineventlog EventCode=4769 Ticket_Encryption_Type=0x17 Service_Name!=\"*$\" | stats dc(Service_Name) as spns by Account_Name src_ip | where spns>5"),
+    NT("n_esxi","splunk","🧊","ESXi / Hypervisor Ransomware","critical",
+      ["T1486","T1490","T1529","T1021.004"],
+      "Attacker enables SSH on ESXi/vCenter, powers off VMs and encrypts datastores. Often follows help-desk or identity compromise; hypervisors rarely have EDR.",
+      ["esxi_host","vcenter","src_ip","account_used","ssh_enabled","vms_powered_off","datastore_files_encrypted","precursor_event"],
+      ["Confirm who enabled SSH/shell; review vCenter and ESXi auth logs","Identify VMs killed and encrypted datastore files","Find the precursor: help-desk reset, stolen vCenter admin, AD group abuse","Preserve logs before remediation"],
+      ["Isolate the management network; disable SSH; rotate vCenter/ESXi/AD admin credentials","Restore from immutable/offline backups","Forward ESXi logs to SIEM; enable lockdown mode and MFA on vCenter"],
+      "index=esxi (\"esxcli vm process kill\" OR \"vim-cmd vmsvc/power.off\" OR \"SSH access has been enabled\")"),
+    NT("n_cloudkey","generic","☁","Cloud IAM Key / Role Abuse (AWS, Azure, GCP)","high",
+      ["T1078.004","T1098.001","T1562.008","T1530"],
+      "Leaked or stolen cloud credentials used for discovery, new keys/users, log tampering and data access. Leak sources include infostealers, public repos and CI logs.",
+      ["cloud_account","principal","access_key_id","src_ip","api_calls","resources_touched","logging_tampered","data_accessed"],
+      ["Identify the principal/key and where it leaked (repo, infostealer, CI)","Review audit logs: GetCallerIdentity, ListBuckets, CreateAccessKey, policy attaches, StopLogging","Check for new users/roles/keys, public buckets, mining instances","Scope data accessed or exfiltrated"],
+      ["Disable/rotate keys, revoke role sessions, apply a deny-all policy","Remove attacker-created identities and resources; restore logging","Move to short-lived credentials; add SCPs and cloud threat-detection alerts"],
+      "index=aws sourcetype=aws:cloudtrail eventName IN (\"CreateAccessKey\",\"CreateUser\",\"AttachUserPolicy\",\"StopLogging\",\"DeleteTrail\")"),
+    NT("n_quishing","generic","🔳","QR Code Phishing (Quishing)","medium",
+      ["T1566.002","T1598","T1539"],
+      "Phishing email embeds the malicious link in a QR image to evade URL scanners; victims often scan on unmanaged phones where endpoint tools have no visibility.",
+      ["recipient","sender","subject","qr_decoded_url","landing_page","user_scanned","device_used","creds_submitted"],
+      ["Decode the QR and detonate the URL in a sandbox","Check whether it was scanned on an unmanaged phone","Review the user's sign-ins from the scan time (AiTM / device code)","Find all recipients of the same campaign"],
+      ["Purge emails and block the URL/domain; reset credentials and revoke sessions if submitted","Enable image/QR scanning in the mail gateway","Require compliant-device Conditional Access for sensitive apps"],
+      "Search mail flow for image-only external emails (PNG/JPG) with little body text; pivot on the decoded domain across proxy and DNS logs")
+  );
+
+
+
+  const AW_FIELD_LABELS_RAW = {
     alert_id:"Alert ID / Ticket #",alert_time:"Alert Timestamp (UTC)",hostname:"Affected Hostname",
     username:"Username",upn:"User Principal Name (UPN)",process:"Malicious Process",cmdline:"Command Line",
     parent_process:"Parent Process",encoded_string:"Encoded String (Base64)",decoded_string:"Decoded String",
@@ -8188,6 +8314,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
     exploited:"Exploitation Successful?",rce_confirmed:"RCE Confirmed?",
     process_spawned:"Process Spawned After Exploit",verdict:"Analyst Verdict",analyst:"Analyst Name",notes:"Investigation Notes",
   };
+  const AW_FIELD_LABELS = new Proxy(AW_FIELD_LABELS_RAW, { get:(o,k)=> o[k] || String(k).replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase()) });
 
   const AW_PLAT_COLORS = {
     crowdstrike: { bg: "rgba(255,57,57,0.12)", border: "rgba(255,57,57,0.30)", text: "#f87171", label: "CrowdStrike Falcon" },
@@ -8218,7 +8345,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
       return `<div class="aw-tpl-item${awCurrentTemplate?.id === t.id ? " active" : ""}" data-id="${t.id}" role="button" tabindex="0">
         <span class="aw-tpl-icon">${t.icon}</span>
         <div class="aw-tpl-meta">
-          <div class="aw-tpl-name">${t.name}</div>
+          <div class="aw-tpl-name">${t.isNew ? "🆕 " : ""}${t.name}</div>
           <div class="aw-tpl-tags">
             <span class="aw-tpl-plat" style="color:${pc.text};border-color:${pc.border};background:${pc.bg}">${pc.label}</span>
             <span class="aw-tpl-sev" style="color:${sev.color}">${sev.label}</span>
@@ -8269,6 +8396,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
 
     const bar = $("aw-action-bar");
     if (bar) bar.style.display = "flex";
+    if (ti && ti.scrollIntoView) ti.scrollIntoView({ behavior: "smooth", block: "start" });
     const out = $("aw-output");
     if (out) out.style.display = "none";
   }
@@ -8336,6 +8464,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
         "RECOMMENDATIONS",
         "───────────────────────────────────────────────────────────",
         ...t.recommendations.map((r, i) => `  ${i + 1}. ${r}`),
+        ...(t.hunt ? ["", "───────────────────────────────────────────────────────────", "HUNTING / INVESTIGATION QUERY", "───────────────────────────────────────────────────────────", "  " + t.hunt] : []),
         "",
         "───────────────────────────────────────────────────────────",
         "ANALYST NOTES",
@@ -10840,6 +10969,24 @@ Vendor.threatcat=~/(?i)malware|c2/ Vendor.action IN ("blocked","IPS Drop")
 | where count_ > 3` }},
   ];
 
+  // ── 2026 hunt packs ──
+  HUNT_PACKS.push(
+    { title:"Device Code Flow Sign-ins", mitre:"T1528", cat:"identity", desc:"Find sign-ins using the OAuth device code flow — the core of device-code and ConsentFix phishing. Baseline legitimate users first.",
+      queries:{ splunk:`index=* sourcetype=*aad* properties.authenticationProtocol=deviceCode\n| table _time, properties.userPrincipalName, properties.ipAddress, properties.appDisplayName, properties.status.errorCode\n| sort - _time`, kql:`SigninLogs\n| where AuthenticationProtocol =~ "deviceCode"\n| project TimeGenerated, UserPrincipalName, IPAddress, AppDisplayName, Location, ResultType\n| order by TimeGenerated desc` }},
+    { title:"New OAuth Consent / Service Principal Credential", mitre:"T1550.001", cat:"persistence", desc:"Detect consent grants and new app credentials that give an attacker durable, MFA-free access.",
+      queries:{ splunk:`index=* sourcetype=*aad* ("Consent to application" OR "Add service principal credentials" OR "Add app role assignment grant")\n| table _time, initiatedBy.user.userPrincipalName, operationName, targetResources{}.displayName`, kql:`AuditLogs\n| where OperationName in ("Consent to application","Add service principal credentials","Add app role assignment grant to user")\n| project TimeGenerated, OperationName, InitiatedBy, TargetResources` }},
+    { title:"Rogue RMM Tool Execution", mitre:"T1219", cat:"persistence", desc:"Surface remote-management tools running outside change control. Compare hits to your approved RMM inventory.",
+      queries:{ splunk:`index=* (Image="*ScreenConnect*" OR Image="*AnyDesk*" OR Image="*SimpleHelp*" OR Image="*MeshAgent*" OR Image="*Atera*" OR Image="*FleetDeck*")\n| stats dc(host) as hosts, values(Image) as images by user`, kql:`DeviceProcessEvents\n| where FileName has_any ("ScreenConnect.ClientService.exe","AnyDesk.exe","SimpleHelp","MeshAgent.exe","AteraAgent.exe","FleetDeck")\n| summarize Hosts=dcount(DeviceName), Users=make_set(AccountName) by FileName` }},
+    { title:"BYOVD — Vulnerable Driver Load", mitre:"T1068", cat:"defense_evasion", desc:"Detect known-vulnerable signed drivers loaded to kill EDR before ransomware. Cross-check names with loldrivers.io.",
+      queries:{ splunk:`index=* EventCode=6 ImageLoaded IN ("*RTCore64.sys","*gdrv.sys","*zam64.sys","*DBUtil_2_3.sys","*procexp152.sys")\n| table _time, host, ImageLoaded, Hashes, Signed`, kql:`DeviceEvents\n| where ActionType == "DriverLoad"\n| where FileName in~ ("RTCore64.sys","gdrv.sys","zam64.sys","DBUtil_2_3.sys","procexp152.sys")\n| project Timestamp, DeviceName, FileName, SHA256, InitiatingProcessFileName` }},
+    { title:"ESXi SSH Enabled / VM Kill", mitre:"T1486", cat:"execution", desc:"Detect hypervisor ransomware prep: SSH enabled, VMs killed or powered off. Requires ESXi syslog forwarded to the SIEM.",
+      queries:{ splunk:`index=* ("SSH access has been enabled" OR "esxcli vm process kill" OR "vim-cmd vmsvc/power.off")\n| table _time, host, _raw`, kql:`Syslog\n| where SyslogMessage has_any ("SSH access has been enabled","esxcli vm process kill","vim-cmd vmsvc/power.off")\n| project TimeGenerated, Computer, SyslogMessage` }},
+    { title:"Mass SaaS / SharePoint Download", mitre:"T1530", cat:"exfil", desc:"Spot extortion-style bulk data theft from M365 after account takeover (vishing or token theft).",
+      queries:{ splunk:`index=* sourcetype=*o365* Operation IN ("FileDownloaded","FileSyncDownloadedFull")\n| bin _time span=1h\n| stats count by UserId, ClientIP, _time\n| where count>200`, kql:`OfficeActivity\n| where Operation in ("FileDownloaded","FileSyncDownloadedFull")\n| summarize Files=count() by UserId, ClientIP, bin(TimeGenerated,1h)\n| where Files > 200` }}
+  );
+
+
+
   function renderHuntGrid(platform, category) {
     const grid = $("hunt-grid");
     if (!grid) return;
@@ -11098,7 +11245,7 @@ Vendor.threatcat=~/(?i)malware|c2/ Vendor.action IN ("blocked","IPS Drop")
   $("cert-sans-bulk")?.addEventListener("click", () => {
     const names = $("cert-sans-bulk")._names || [];
     const bulkInput = $("bulk-input");
-    if (bulkInput) { bulkInput.value = names.join("\n"); switchTab("bulk"); $("bulk-extract-btn")?.click(); }
+    if (bulkInput) { bulkInput.value = names.join("\n"); switchTab("bulk"); $("bulk-analyze-btn")?.click(); }
   });
   // Wire cert type into the single IOC tab type detection
   const origDetectType = window.detectTypeInternal;
@@ -11402,7 +11549,7 @@ Generated by HawkEye v${TOOLKIT_VERSION}`;
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-4-6",
           max_tokens: 2500,
           system: systemPrompt,
           messages: [{ role: "user", content: userPrompt }]
@@ -11648,7 +11795,7 @@ Generated by HawkEye v${TOOLKIT_VERSION}`;
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-4-6",
           max_tokens: 1000,
           system: systemPrompt,
           messages: [{ role: "user", content: userPrompt }],
@@ -11787,7 +11934,7 @@ Generated by HawkEye v${TOOLKIT_VERSION}`;
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-4-6",
           max_tokens: 1000,
           system: sys,
           messages: [{ role: "user", content: "Return the top 10 actively exploited CVEs. JSON array only." }],
@@ -11905,7 +12052,7 @@ Generated by HawkEye v${TOOLKIT_VERSION}`;
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-4-6",
           max_tokens: 1000,
           system: sys2,
           messages: [{ role: "user", content: userPrompt2 }],
@@ -13599,6 +13746,63 @@ Generated by HawkEye v${TOOLKIT_VERSION}`;
     },
   ];
 
+  // ── 2026 triage alerts ──
+  TRIAGE_ALERTS.push(
+    { cat:"auth", sev:"critical", color:"#ef4444", title:"Device Code / OAuth Consent Phishing (Token Theft)",
+      indicators:[
+        { sev:"critical", text:"Sign-in with AuthenticationProtocol=deviceCode for a user with no business need for device-code flows" },
+        { sev:"critical", text:"New OAuth app consent or service principal credential shortly after a risky sign-in" },
+        { sev:"high", text:"Graph/mail access from hosting-provider or proxy IPs right after authentication" },
+        { sev:"high", text:"New MFA method or device registered within minutes of the sign-in" },
+        { sev:"medium", text:"User reports a call, QR code or chat message asking them to enter a code" } ],
+      redflags:["deviceCode protocol","New consent grant","Hosting-ASN IP","MFA method added"], mitre:["T1528","T1566.002","T1550.001"],
+      pivot:"Check: SigninLogs (AuthenticationProtocol, AppId, IPAddress), AuditLogs (Consent to application), OfficeActivity (MailItemsAccessed)" },
+    { cat:"auth", sev:"critical", color:"#ef4444", title:"Help Desk Vishing / MFA Reset Abuse",
+      indicators:[
+        { sev:"critical", text:"Password reset AND MFA method change for the same user within minutes, followed by sign-in from a new device/ASN" },
+        { sev:"critical", text:"Reset requested by phone/chat where the caller failed or bypassed normal verification" },
+        { sev:"high", text:"Remote-support tool (QuickAssist, ScreenConnect, AnyDesk) started right after the call" },
+        { sev:"high", text:"Teams call/message from an external tenant whose name imitates IT or the help desk" },
+        { sev:"medium", text:"Email-bombing of the user shortly before the call" } ],
+      redflags:["Reset + MFA change","Caller failed verification","RMM after call","Lookalike Teams tenant"], mitre:["T1566.004","T1078","T1621","T1219"],
+      pivot:"Check: help-desk ticket/call log, AuditLogs (Reset password, security info changes), post-reset sign-ins, SaaS export activity" },
+    { cat:"endpoint", sev:"high", color:"#f97316", title:"Rogue RMM Tool (ScreenConnect / AnyDesk / SimpleHelp / FleetDeck)",
+      indicators:[
+        { sev:"high", text:"Remote-management agent installed outside change control or by a non-IT user" },
+        { sev:"high", text:"RMM installer delivered via email link, fake update or ClickFix command" },
+        { sev:"medium", text:"Outbound connections to an unfamiliar relay domain or instance ID" },
+        { sev:"medium", text:"Credential dumping, archive creation or BYOVD activity within the same session window" } ],
+      redflags:["Unapproved instance","Installer from email/ClickFix","Unknown relay domain"], mitre:["T1219","T1133","T1105"],
+      pivot:"Check: approved RMM inventory, process tree, relay domain/instance ID, fleet-wide hunt for the same binary" },
+    { cat:"network", sev:"critical", color:"#ef4444", title:"SSL VPN / Edge Device Compromise",
+      indicators:[
+        { sev:"critical", text:"Device version matches a CISA KEV / actively exploited advisory and is unpatched or was exposed before patching" },
+        { sev:"critical", text:"New local admin, config export, web shell or unknown file on the appliance" },
+        { sev:"high", text:"VPN logins succeeding after password spray, from new ASN/geo, or after MFA reset" },
+        { sev:"high", text:"VPN pool addresses scanning SMB/RDP/LDAP or Kerberoasting shortly after login" },
+        { sev:"medium", text:"Outbound connections from the appliance itself to unknown IPs" } ],
+      redflags:["KEV-listed version","Unknown admin/config export","Spray then success","VPN IP scanning internally"], mitre:["T1190","T1133","T1078","T1505.003"],
+      pivot:"Check: vendor advisory/KEV, VPN auth logs, appliance integrity-check output, NetFlow from the device and VPN pool" },
+    { cat:"endpoint", sev:"critical", color:"#ef4444", title:"BYOVD / EDR Killer (vulnerable driver load)",
+      indicators:[
+        { sev:"critical", text:"Known-vulnerable driver (RTCore64, gdrv, zam64, DBUtil, procexp152...) loaded by a non-standard process" },
+        { sev:"critical", text:"Security service or EDR sensor stopped right after a new driver service was created" },
+        { sev:"high", text:"Tamper-protection or Defender exclusion changes in the same window" },
+        { sev:"high", text:"Shadow-copy deletion or mass file modification follows" } ],
+      redflags:["Vulnerable driver","EDR stopped","Tamper changes","Ransomware prep"], mitre:["T1068","T1562.001","T1543.003"],
+      pivot:"Check: driver hash vs loldrivers.io, service creation events (7045), process that loaded the driver, WDAC/HVCI status" },
+    { cat:"ransomware", sev:"critical", color:"#ef4444", title:"ESXi / Hypervisor Ransomware Precursors",
+      indicators:[
+        { sev:"critical", text:"SSH or ESXi shell enabled on hosts outside a maintenance window" },
+        { sev:"critical", text:"esxcli vm process kill / vim-cmd power.off against many VMs" },
+        { sev:"high", text:"vCenter or ESXi login by an account that was recently reset or newly privileged" },
+        { sev:"high", text:"Datastore files renamed or modified en masse" } ],
+      redflags:["SSH enabled","Mass VM kill","New privileged vCenter login"], mitre:["T1486","T1490","T1529","T1021.004"],
+      pivot:"Check: ESXi/vCenter syslog, AD changes before the login, help-desk resets, backup immutability" }
+  );
+
+
+
   // ── SOC Query Library (KQL · SPL · ELK · Sigma) ──────────────────────────
   // Based on TryHackMe SOC Level 1 & 2 curriculum
   const SOC_QUERIES = [
@@ -15120,6 +15324,75 @@ tags:
   }
 
   // ── Render Playbook ───────────────────────────────────────────────────────
+  // ── 2026 playbooks (OAuth/device code, help-desk vishing, rogue RMM, edge devices) ──
+  const pbBuild = (target, phases) => `<div class="pb-section"><div class="pb-verdict-bar" style="background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.25);color:#bae6fd;">⚡ ${target}</div>${phases.map((p,i)=>pbPhase(i+1,p[0],p[1],p[2],p[3].map(a=>({icon:a[0],title:a[1],detail:a[2]})),p[4]||"")).join("")}</div>`;
+  Object.assign(PLAYBOOKS, {
+    devicecode: () => pbBuild("OAuth / Device Code / ConsentFix phishing — tokens are stolen WITHOUT a password or MFA prompt. Revoke tokens, not just passwords.", [
+      ["#38bdf8","Validate the Sign-in","0-10 min",[
+        ["🔑","Confirm the flow","Entra SigninLogs: AuthenticationProtocol = deviceCode, or an unexpected OAuth app/client ID. Ask the user: did they enter a code on a Microsoft page after a call, email, QR code or chat message?"],
+        ["🧩","Identify app and scopes","Which app/client ID got tokens and which scopes (Mail.Read, Files.ReadWrite.All, offline_access)? Check the user's and the tenant's consent grants."],
+        ["🌐","Check source IP / ASN","Compare the token-use IP with the user's normal IP. Hosting/VPS ASN, residential proxy or TOR? Pivot in the IP tab (GreyNoise, Spur)."]],
+        "Unfamiliar IP AND mailbox/Graph access within minutes of the sign-in"],
+      ["#f87171","Scope the Damage","10-40 min",[
+        ["📬","Mailbox and Graph activity","MailItemsAccessed, new inbox rules, forwarding, bulk searches for 'invoice', 'password', 'VPN'."],
+        ["🔐","Persistence changes","AuditLogs: new MFA methods, registered devices, app role assignments, service principal credentials added."],
+        ["📁","Data access","SharePoint/OneDrive FileDownloaded bursts, Teams chat reads. Use the hunt pack 'Mass SaaS / SharePoint Download'."]],
+        "Privileged account, new MFA method, or tenant-wide consent granted"],
+      ["#fbbf24","Contain and Recover","40-90 min",[
+        ["⛔","Revoke access","Revoke refresh tokens/sessions (Revoke-MgUserSignInSession); remove malicious consent grants and enterprise apps."],
+        ["🔁","Reset identity","Reset password, delete rogue MFA methods/devices, re-register MFA via Temporary Access Pass after verified identity."],
+        ["🛡","Harden","Conditional Access: block the device code flow except named users; restrict user consent; require compliant devices; phishing-resistant MFA."]]]
+    ]),
+    vishing: () => pbBuild("Help-desk vishing / MFA reset abuse (Scattered Spider, ShinyHunters-style). Often leads to SaaS data theft or hypervisor ransomware within hours.", [
+      ["#38bdf8","Validate the Request","0-15 min",[
+        ["📞","Get the call/chat record","Who called (phone, Teams, chat), what identity was claimed, which verification the help desk used, what was changed."],
+        ["📋","Audit the change","AuditLogs/IdP logs: password reset, MFA added or deleted, SSPR, device registration, admin actions in that window."],
+        ["💬","Check for RMM / Teams lures","Was the user asked to install remote support or join a Teams call from an external tenant? Look for ScreenConnect/AnyDesk/QuickAssist process creation."]],
+        "Target is an admin, finance or help-desk account"],
+      ["#f87171","Scope the Damage","15-60 min",[
+        ["🔑","Post-reset sign-ins","Every sign-in after the reset: new IP/ASN/device, VPN, SaaS apps (M365, Okta, Salesforce)."],
+        ["📤","Data theft check","Bulk exports or downloads from SaaS and data platforms. Extortion-style theft often comes before any ransomware."],
+        ["🖥","Hypervisor and AD","Check vCenter/ESXi logins, new domain admins, DCSync / Kerberoasting indicators."]],
+        "Bulk export, vCenter login or privileged role change"],
+      ["#fbbf24","Contain and Recover","60-120 min",[
+        ["⛔","Lock and revoke","Disable the account, revoke sessions/tokens, terminate remote sessions."],
+        ["🪪","Re-verify identity","Restore MFA only after strong verification (video ID plus manager callback to a known number)."],
+        ["📢","Notify and hunt","Warn the help desk; hunt the same caller numbers and tenant names; brief the IR lead."]]]
+    ]),
+    rmm: () => pbBuild("Rogue RMM tool (ScreenConnect, AnyDesk, SimpleHelp, FleetDeck, MeshAgent...) — legitimate software used as covert C2 and persistence.", [
+      ["#38bdf8","Validate","0-15 min",[
+        ["📜","Is it sanctioned?","Compare the product and instance/relay ID with the approved RMM inventory and change tickets."],
+        ["📦","Find the installer","Process tree and download source (email, ClickFix, fake update, vishing). Hash and sandbox the installer."],
+        ["🌐","Relay infrastructure","Extract the relay domain/instance ID from the install config; check domain age and reputation."]],
+        "Unapproved instance on a server or on several hosts"],
+      ["#f87171","Scope","15-60 min",[
+        ["⌨","What was done","Session logs, PowerShell 4104 and process creation after the RMM service started."],
+        ["🔭","Fleet-wide hunt","Search the same binary, service name and instance ID everywhere (hunt pack 'Rogue RMM Tool Execution')."],
+        ["🚪","Follow-on activity","Credential dumping, BYOVD, shadow-copy deletion or data staging in the same window."]],
+        "Evidence of credential access or defense tampering"],
+      ["#fbbf24","Contain and Prevent","60-120 min",[
+        ["🗑","Remove","Uninstall, delete services and scheduled tasks, block relay domains and hashes."],
+        ["🔒","Prevent","AppLocker/WDAC allow-list so only sanctioned RMM instances run."],
+        ["🔑","Rotate credentials","Reset credentials used on the host and by any logged-in admins."]]]
+    ]),
+    edge: () => pbBuild("SSL VPN / edge device compromise (Fortinet, Ivanti, SonicWall, Cisco, Palo Alto). These devices usually have no EDR, so rely on auth, NetFlow and firewall logs.", [
+      ["#38bdf8","Validate","0-20 min",[
+        ["📰","Check advisories","Vendor advisory, CISA KEV and VulnCheck for the exact model/version. Was it exposed before patching?"],
+        ["🔐","Auth review","VPN logs: password spray/reuse, successes from new ASN/geo, MFA resets or disabled MFA, new local admins."],
+        ["🕸","Device integrity","Web shells, unexpected files/processes, config exports, new admin users, tunnels, modified ACLs (run the vendor integrity-check tool)."]],
+        "Web shell, unknown admin or config export found"],
+      ["#f87171","Scope","20-90 min",[
+        ["↔","Internal reach","What did VPN pool addresses touch? SMB/RDP/LDAP scans, Kerberoasting, new RMM installs."],
+        ["📡","Outbound traffic","Egress from the device itself to unknown IPs; hunt beaconing in NetFlow/firewall logs."],
+        ["👤","Credentials","Assume LDAP bind accounts, certificates and VPN user credentials on the device are exposed."]],
+        "Lateral movement into AD or servers"],
+      ["#fbbf24","Rebuild and Harden","90+ min",[
+        ["♻","Rebuild","Factory reset, patch, restore config from known-good. Do not trust in-place cleanup after confirmed compromise."],
+        ["🔑","Rotate","LDAP bind accounts, certs, pre-shared keys, local admins; force user password reset with MFA re-enrollment."],
+        ["🧱","Harden","Restrict the management interface, geo/ASN allow-list, phishing-resistant MFA on the gateway, ship logs to SIEM."]]]
+    ]),
+  });
+
   function renderPlaybook(tab) {
     const container = document.getElementById("playbook-content");
     if (!container) return;
@@ -15158,6 +15431,24 @@ tags:
     });
   })();
 
+
+
+
+  // ── 2026 tool shelf (CTI tab) ──
+  (() => {
+    const panel = document.querySelector("#tab-cti .input-panel");
+    if (!panel || document.getElementById("tool-shelf-2026")) return;
+    const G = [
+      ["🏗 Infrastructure hunting", [["Validin","https://app.validin.com/"],["Hunt.io","https://hunt.io/"],["Censys","https://search.censys.io/"],["Netlas","https://app.netlas.io/"],["FOFA","https://en.fofa.info/"],["ZoomEye","https://www.zoomeye.ai/"]]],
+      ["🦠 Malware, drivers and sandboxes", [["LOLDrivers (BYOVD)","https://www.loldrivers.io/"],["MalwareBazaar","https://bazaar.abuse.ch/"],["ThreatFox","https://threatfox.abuse.ch/"],["Triage","https://tria.ge/"],["UnpacMe","https://www.unpac.me/"],["HijackLibs","https://hijacklibs.net/"]]],
+      ["🎣 Phishing and ClickFix", [["URLScan","https://urlscan.io/"],["OpenPhish","https://openphish.com/"],["PhishTank","https://phishtank.org/"],["Spamhaus Check","https://check.spamhaus.org/"]]],
+      ["💥 Ransomware and exploited vulns", [["Ransomware.live","https://www.ransomware.live/"],["RansomLook","https://www.ransomlook.io/"],["CISA KEV","https://www.cisa.gov/known-exploited-vulnerabilities-catalog"],["VulnCheck KEV","https://vulncheck.com/kev"],["EPSS","https://www.first.org/epss/"]]],
+      ["🧪 Detection engineering", [["detection.fyi","https://detection.fyi/"],["SigmaHQ","https://github.com/SigmaHQ/sigma"],["LOLBAS","https://lolbas-project.github.io/"],["Atomic Red Team","https://github.com/redcanaryco/atomic-red-team"],["MITRE ATT&CK","https://attack.mitre.org/"]]],
+    ];
+    const html = `<div id="tool-shelf-2026" class="ts-shelf"><div class="ts-title">🆕 2026 Tool Shelf — newer pivots for current threat vectors</div>` +
+      G.map(([h,l]) => `<div class="ts-group"><div class="ts-head">${h}</div><div class="ts-links">${l.map(([n,u]) => `<a class="cti-pivot-btn" href="${u}" target="_blank" rel="noopener">${n}</a>`).join("")}</div></div>`).join("") + `</div>`;
+    panel.insertAdjacentHTML("beforeend", html);
+  })();
 
 
 })
