@@ -7815,6 +7815,52 @@ Note: external OSINT may not return results for private IPs.</div>`;
       "T1056":    "Input Capture",
       "T1204":    "User Execution",
       "T1497":    "Virtualization/Sandbox Evasion",
+      "T1213": "Data from Information Repositories",
+      "T1620": "Reflective Code Loading",
+      "T1204.001": "Malicious Link",
+      "T1204.002": "Malicious File",
+      "T1018": "Remote System Discovery",
+      "T1069.002": "Domain Groups",
+      "T1482": "Domain Trust Discovery",
+      "T1557.001": "SMB/NTLM Relay & Poisoning",
+      "T1207": "Rogue Domain Controller",
+      "T1485": "Data Destruction",
+      "T1555.006": "Cloud Secrets Management Stores",
+      "T1610": "Deploy Container",
+      "T1611": "Escape to Host",
+      "T1613": "Container and Resource Discovery",
+      "T1552.005": "Cloud Instance Metadata API",
+      "T1583.001": "Acquire Domains",
+      "T1548.001": "Setuid and Setgid",
+      "T1537": "Transfer Data to Cloud Account",
+      "T1568": "Dynamic Resolution",
+      "T1003.002": "Security Account Manager",
+      "T1055": "Process Injection",
+      "T1055.012": "Process Hollowing",
+      "T1574.002": "DLL Side-Loading",
+      "T1546.003": "WMI Event Subscription",
+      "T1568.002": "Domain Generation Algorithms",
+      "T1048.003": "Exfil Over Unencrypted Protocol",
+      "T1090.003": "Multi-hop Proxy (Tor)",
+      "T1573": "Encrypted Channel",
+      "T1021.001": "Remote Desktop Protocol",
+      "T1052.001": "Exfil over USB",
+      "T1091": "Removable Media",
+      "T1074": "Data Staged",
+      "T1496": "Resource Hijacking",
+      "T1195.001": "Compromise Software Dependencies",
+      "T1195.002": "Compromise Software Supply Chain",
+      "T1534": "Internal Spearphishing",
+      "T1657": "Financial Theft",
+      "T1098.003": "Additional Cloud Roles",
+      "T1484": "Domain/Tenant Policy Modification",
+      "T1556": "Modify Authentication Process",
+      "T1558.001": "Golden Ticket",
+      "T1558.002": "Silver Ticket",
+      "T1550.003": "Pass the Ticket",
+      "T1562.002": "Disable Windows Event Logging",
+      "T1569.002": "Service Execution",
+      "T1090": "Proxy",
       "T1204.004": "Malicious Copy and Paste (ClickFix)",
       "T1219": "Remote Access Tools",
       "T1490": "Inhibit System Recovery",
@@ -8266,6 +8312,430 @@ Note: external OSINT may not return results for private IPs.</div>`;
       "Search mail flow for image-only external emails (PNG/JPG) with little body text; pivot on the decoded domain across proxy and DNS logs")
   );
 
+  // ── Alert Write-up batch 2: identity, endpoint, network, data/insider, cloud/dev ──
+  AW_TEMPLATES.push(
+    NT("n_riskyuser","sentinel","⚠","Risky User Detected (Entra ID Protection)","high",["T1078","T1110","T1556"],
+      "Entra ID Protection marked a user as at risk from aggregated signals (leaked credentials, anomalous token, impossible travel, threat-intel match). Risk is cumulative: confirm whether the account is actually compromised before remediating.",
+      ["upn","risk_level","risk_state","risk_detail","risk_event_types","src_ip","country","app_display_name","recent_signins_reviewed","user_contacted"],
+      ["Open the risk detections behind the user flag (leaked credentials, anomalous token, atypical travel, malicious IP)","Review the last 7 days of sign-ins: new IP/ASN/device, legacy auth, unusual apps, failed MFA","Check post-sign-in actions: inbox rules, MFA/device changes, consent grants, file downloads","Contact the user out-of-band to confirm or dismiss; mark Confirm compromised / Confirm safe accordingly"],
+      ["If compromised: revoke sessions, reset password, re-register MFA, remove rogue rules/consents","Require MFA and password change via a risk-based Conditional Access policy","Dismiss only with evidence; document why the flag was a false positive"],
+      "AADRiskyUsers | where RiskState in (\"atRisk\",\"confirmedCompromised\") | project TimeGenerated, UserPrincipalName, RiskLevel, RiskState, RiskDetail"),
+    NT("n_riskysignin","sentinel","🚨","Risky Sign-in (Anonymous IP / Leaked Credentials / Unfamiliar Properties)","medium",["T1078.004","T1090.003","T1110.004"],
+      "A single sign-in was flagged as risky: anonymizing IP or Tor, malicious IP, leaked credentials, unfamiliar sign-in properties or password spray.",
+      ["upn","src_ip","asn","country","risk_event_types","risk_level","user_agent","client_app","mfa_result","conditional_access_result"],
+      ["Check which risk event fired and whether the sign-in succeeded (ResultType 0) and passed MFA","Reputation-check the IP/ASN (GreyNoise, AbuseIPDB, Spur) and compare to the user's normal pattern","Look for legacy auth or unusual client apps that bypass MFA","Review activity in the same session and any follow-on sign-ins from related IPs"],
+      ["Block the IP/ASN via Conditional Access named locations if malicious","Force password reset if leaked credentials; revoke sessions if the sign-in succeeded","Block legacy authentication tenant-wide"],
+      "SigninLogs | where RiskLevelDuringSignIn in (\"medium\",\"high\") or RiskEventTypes_V2 has_any (\"anonymizedIPAddress\",\"maliciousIPAddress\",\"leakedCredentials\",\"unfamiliarFeatures\") | project TimeGenerated, UserPrincipalName, IPAddress, RiskEventTypes_V2, ResultType"),
+    NT("n_mfafatigue","sentinel","📲","MFA Fatigue / Push Bombing","high",["T1621","T1110"],
+      "A user received many MFA push prompts they did not initiate. Attackers with a valid password spam prompts until the user approves out of annoyance, or call pretending to be IT.",
+      ["upn","prompt_count","timespan_minutes","src_ip","country","approved","approval_time","user_report","post_approval_activity"],
+      ["Count denied/unanswered prompts (ResultType 500121, 50074) and check whether any succeeded","Confirm with the user whether they approved and whether someone called or messaged them","Identify the IP that supplied the password; check it for spray activity against other accounts","If approved: treat as account takeover and review all activity afterwards"],
+      ["If approved: revoke sessions, reset password, remove rogue MFA methods","Enable number matching / additional context and move to phishing-resistant MFA","Lock or throttle the account while the password is confirmed compromised"],
+      "SigninLogs | where ResultType in (500121, 50074) | summarize Prompts=count(), IPs=make_set(IPAddress) by UserPrincipalName, bin(TimeGenerated,1h) | where Prompts > 10"),
+    NT("n_privrole","sentinel","👑","Privileged Role Assignment / PIM Abuse","critical",["T1098.003","T1078.004"],
+      "A user was granted or activated a highly privileged role (Global Admin, Privileged Role Admin, Exchange Admin) outside the normal process. Common step after account takeover.",
+      ["target_upn","role_name","assigned_by","assignment_type","pim_justification","src_ip","change_ticket","other_changes_in_window"],
+      ["Confirm the assignment against a change ticket and the approver's identity","Check who performed it and whether that account is risky or newly privileged","Review actions taken with the role: mailbox access, new apps, CA policy edits, user creation","Look for other role or app permission changes in the same window"],
+      ["Remove unauthorized assignments immediately and revoke the actor's sessions","Require PIM approval + MFA for all privileged roles; alert on permanent assignments","Review and rotate credentials of accounts that held the role"],
+      "AuditLogs | where OperationName has_any (\"Add member to role\",\"Add eligible member to role\") | where TargetResources has_any (\"Global Administrator\",\"Privileged Role Administrator\",\"Exchange Administrator\") | project TimeGenerated, OperationName, InitiatedBy, TargetResources"),
+    NT("n_ptt","splunk","🎫","Pass-the-Ticket / Golden or Silver Ticket Use","critical",["T1558.001","T1558.002","T1550.003"],
+      "Kerberos tickets forged or stolen and replayed: service tickets without a preceding TGT, abnormal ticket lifetimes, RC4 tickets for privileged accounts. Indicates domain-level compromise.",
+      ["src_host","account_name","dc_name","event_ids","ticket_lifetime","encryption_type","service_accessed","preceding_tgt_found"],
+      ["Look for 4769/4624 activity with no matching 4768 TGT request for the same account and host","Check ticket lifetime (>10h default) and RC4 (0x17) usage for privileged accounts","Identify the host the ticket was used from and how credentials were obtained","Assess krbtgt password age and any DCSync/ntds access beforehand"],
+      ["Isolate involved hosts; treat the domain as compromised","Reset krbtgt twice (with spacing) and reset all privileged credentials","Enforce AES-only Kerberos and monitor 4768/4769 anomalies"],
+      "index=wineventlog EventCode=4769 | stats dc(Service_Name) as services values(Client_Address) as src by Account_Name | where services>10  // correlate with 4768 for TGT gaps"),
+    NT("n_idppolicy","generic","🛠","Identity Provider Policy / MFA Policy Change","critical",["T1484","T1556","T1098"],
+      "Conditional Access, MFA, or sign-on policy altered in Entra ID/Okta — often to weaken controls or add attacker-controlled factors before a broader intrusion.",
+      ["actor_upn","policy_name","change_type","before_after","src_ip","change_ticket","other_admin_actions"],
+      ["Identify exactly what changed (excluded users/groups, disabled MFA, trusted locations added)","Verify against a change ticket and with the actor out-of-band","Review the actor's recent sign-ins and any new admin accounts/apps","Look for sign-ins that were only possible because of the new policy"],
+      ["Revert the policy change and revoke the actor's sessions if unauthorized","Alert on any CA/MFA policy modification and require approval workflows","Review admin account protections (PIM, phishing-resistant MFA)"],
+      "AuditLogs | where OperationName has_any (\"Update conditional access policy\",\"Delete conditional access policy\",\"Update authentication method policy\") | project TimeGenerated, OperationName, InitiatedBy, TargetResources"),
+    NT("n_dllsideload","crowdstrike","🧬","DLL Side-Loading / Search-Order Hijack","high",["T1574.002","T1036"],
+      "A legitimate signed executable loaded an unsigned or unexpected DLL from a user-writable path (AppData, Temp, ProgramData, Downloads). Common loader technique for infostealers and RATs.",
+      ["hostname","username","host_process","loaded_dll","dll_path","dll_hash","dll_signed","parent_process","delivery_vector"],
+      ["Compare the DLL to the legitimate version (path, signer, hash); check it in VT/MalwareBazaar","Identify why the executable runs from that folder (zip/ISO, dropped bundle, ClickFix)","Review process tree and network connections after the load","Search the fleet for the same DLL hash and executable-in-odd-folder pairs"],
+      ["Isolate the host if the DLL is malicious; remove the bundle and persistence","Block the hash and delivery domain","Harden with WDAC/AppLocker and monitor image loads from user-writable paths"],
+      "DeviceImageLoadEvents | where FolderPath has_any (\"\\\\AppData\\\\\",\"\\\\Temp\\\\\",\"\\\\ProgramData\\\\\",\"\\\\Downloads\\\\\") and FileName endswith \".dll\" | summarize n=count() by InitiatingProcessFileName, FileName, FolderPath"),
+    NT("n_injection","crowdstrike","💉","Process Injection / Process Hollowing","high",["T1055","T1055.012"],
+      "A process wrote code into another process or hollowed a legitimate process (CreateRemoteThread, APC queue, section mapping), typically to hide C2 or credential theft inside a trusted binary.",
+      ["hostname","username","source_process","target_process","injection_api","command_line","memory_artifacts","network_from_target"],
+      ["Identify the injector and target; unusual targets include svchost, explorer, rundll32, browsers","Check the injector's origin (unsigned, temp path, recently dropped) and its parent chain","Look at the target's network connections and child processes after injection","Collect memory/dump if possible and scope other hosts for the same injector"],
+      ["Isolate the host; terminate the injected process and remove the dropper","Block the hash/C2 indicators and hunt for the same pattern fleet-wide","Enable memory-protection / exploit-protection policies in EDR"],
+      "DeviceEvents | where ActionType in (\"CreateRemoteThreadApiCall\",\"NtAllocateVirtualMemoryRemoteApiCall\",\"NtMapViewOfSectionRemoteApiCall\",\"QueueUserApcRemoteApiCall\") | project Timestamp, DeviceName, InitiatingProcessFileName, FileName, ActionType"),
+    NT("n_wmi","defender","🧷","WMI Event Subscription Persistence","high",["T1546.003","T1047"],
+      "A permanent WMI event subscription (filter + consumer binding) was created, giving fileless persistence that survives reboots and runs attacker commands.",
+      ["hostname","username","filter_name","consumer_name","consumer_command","creating_process","namespace","persistence_other"],
+      ["Enumerate EventFilter, CommandLine/ActiveScript consumers and bindings (root\\subscription)","Decode the consumer command or script for payload URLs and obfuscation","Identify the creating process and the initial access vector","Hunt the same filter/consumer names on other hosts"],
+      ["Remove the filter, consumer and binding; isolate the host if payload ran","Block payload infrastructure and rotate credentials used on the host","Alert on WMI subscription creation (Sysmon 19/20/21)"],
+      "DeviceEvents | where ActionType == \"WmiBindEventFilterToConsumer\" | project Timestamp, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine, AdditionalFields"),
+    NT("n_lolbinx","defender","📥","LOLBin Ingress Tool Transfer (certutil / bitsadmin / curl)","medium",["T1105","T1218","T1197"],
+      "A built-in Windows binary was used to download a file or decode a payload, a common way to fetch second-stage tooling while avoiding custom downloaders.",
+      ["hostname","username","lolbin","cmdline","parent_process","download_url","output_path","file_hash_sha256"],
+      ["Extract the URL and output path from the command line; check reputation (VT, URLScan)","Hash the downloaded file and sandbox it; check if it executed","Identify the parent (script, macro, ClickFix, RMM) and the initial access","Scope other hosts for the same URL or output filename"],
+      ["Block the URL/domain and quarantine the file; isolate the host if executed","Restrict outbound access for certutil/bitsadmin via firewall/WDAC rules","Alert on LOLBin downloads from non-admin users"],
+      "DeviceProcessEvents | where (FileName =~ \"certutil.exe\" and ProcessCommandLine has_any (\"urlcache\",\"-split\")) or (FileName =~ \"bitsadmin.exe\" and ProcessCommandLine has \"/transfer\") or (FileName =~ \"curl.exe\" and ProcessCommandLine has_any (\"http\",\" -o \"))"),
+    NT("n_logclear","splunk","🧹","Security Log Cleared / Audit Tampering","critical",["T1070.001","T1562.002"],
+      "Windows Security or System event log was cleared (Events 1102 / 104) or auditing disabled — a strong sign of an attacker covering tracks, often right before or after impact.",
+      ["hostname","username","event_id","clearing_process","time_before_clear","audit_policy_changes","other_alerts_same_host"],
+      ["Identify the account and process that cleared the log and whether it was authorized","Look at what happened just before the clear using other telemetry (EDR, SIEM copies)","Check for auditpol changes, service stops and EDR tamper events","Scope for the same behavior on other hosts, especially domain controllers"],
+      ["Treat as active intrusion: isolate and preserve evidence (forwarded logs, memory, disk)","Forward logs to SIEM in real time so clearing is not destructive","Reset credentials involved and review domain admin activity"],
+      "index=wineventlog (EventCode=1102 OR (source=\"WinEventLog:System\" EventCode=104)) | table _time, host, user, EventCode"),
+    NT("n_newservice","splunk","⚙","Suspicious New Service Installed (Event 7045)","high",["T1543.003","T1569.002"],
+      "A new Windows service was installed with an unusual binary path, cmd/powershell command, or random name — used for persistence, PsExec-style execution and driver loading.",
+      ["hostname","service_name","service_file_name","service_account","installing_process","install_time","remote_install"],
+      ["Inspect the service path: temp/AppData locations, cmd /c or powershell strings, random names","Determine whether it was installed locally or remotely (PsExec/SCM from another host)","Hash and analyze the binary; check whether it is a kernel driver (BYOVD)","Scope for the same service name or hash on other hosts"],
+      ["Stop and delete the service; isolate the host if malicious","Block the binary hash and the source host if remote","Alert on 7045/4697 with suspicious paths or non-admin installers"],
+      "index=wineventlog EventCode=7045 | table _time, host, Service_Name, Service_File_Name, Service_Account"),
+    NT("n_dnstunnel","generic","🕳","DNS Tunneling / DGA Activity","medium",["T1071.004","T1568.002","T1048.003"],
+      "A host generates high volumes of long, high-entropy DNS queries or queries to algorithmically generated domains — used for covert C2 or exfiltration over DNS.",
+      ["src_ip","hostname","queried_domain","query_count","unique_subdomains","avg_query_length","record_types","process"],
+      ["Check query length/entropy, TXT/NULL record use and the number of unique subdomains per parent domain","Look up the parent domain (age, registrar, passive DNS, VT)","Identify the process generating the queries on the endpoint","Block at DNS and hunt other hosts querying the same parent domain"],
+      ["Sinkhole/block the domain and isolate the host if malware is found","Force DNS through monitored resolvers and block direct outbound DNS/DoH","Deploy DNS analytics for entropy/length/volume anomalies"],
+      "index=dns | eval qlen=len(query) | where qlen>50 | stats count dc(query) as uniq by src_ip, domain | where uniq>100"),
+    NT("n_tor","generic","🧅","TOR / Anonymizer / Proxy-Avoidance Traffic","medium",["T1090.003","T1573"],
+      "Internal host connected to Tor relays or a proxy-avoidance service, or an external sign-in originated from Tor/VPN anonymizers.",
+      ["hostname","username","src_ip","dest_ip","dest_port","tor_node_match","process","bytes_transferred"],
+      ["Match the destination or source IP against the Tor exit/relay list and reputation sources","Identify the application (Tor Browser, plugin, malware) and the user's business need","Review transferred volume and timing for exfiltration or C2 patterns","For inbound sign-ins from Tor: check for account takeover signals"],
+      ["Block Tor and anonymizer categories at proxy/firewall","If malware-driven: isolate host and remove the client","For account sign-ins: force reset and review activity"],
+      "Match proxy/firewall/EDR network logs against the Tor bulk exit list (check.torproject.org/torbulkexitlist) and summarize by host and bytes"),
+    NT("n_rdp","splunk","🖧","RDP Brute Force / Unusual RDP Lateral Movement","high",["T1021.001","T1110.001"],
+      "Many failed RDP logons (4625 type 3/10) followed by success, or one account RDPing across several hosts in a short time.",
+      ["src_ip","target_host","account_name","failed_count","success","logon_type","hosts_reached","timespan"],
+      ["Separate external brute force from internal lateral movement (source IP location)","Confirm any 4624 Logon Type 10 success and review the session activity","Check whether the account normally uses RDP and to which hosts","Scope the source for compromise and look for tooling (RMM, credential dumping)"],
+      ["Block the source IP; put RDP behind VPN/RD Gateway with MFA and NLA","Reset credentials for any account that succeeded","Disable RDP where not needed; alert on multi-host RDP chains"],
+      "index=wineventlog EventCode=4624 Logon_Type=10 | stats dc(host) as hosts values(host) as targets by Account_Name, src_ip | where hosts>3"),
+    NT("n_webattack","generic","🕸","Web Application Attack (SQLi / XSS / Path Traversal)","medium",["T1190","T1505.003"],
+      "WAF or IDS flagged injection or traversal patterns against a web application. Most are scanner noise; the priority is whether any request succeeded.",
+      ["target_app","target_url","src_ip","country","attack_type","payload_snippet","http_status","waf_action","successful_response"],
+      ["Check whether the WAF blocked or the app answered 200 with unusual size/time","Review the source IP: scanner, known bad, or targeted behavior across multiple endpoints","Look in app/DB logs for errors, new files, or unusual queries after the request","Search for web shells or new accounts if any request succeeded"],
+      ["Block abusive sources and tune WAF rules for the targeted endpoint","Patch/validate input handling for the vulnerable parameter","If successful: isolate, preserve logs and escalate as exploitation"],
+      "index=waf | stats count by src_ip, rule_name, action | sort - count"),
+    NT("n_usb","generic","🔌","USB / Removable Media Exfiltration or Malware","medium",["T1052.001","T1091"],
+      "A removable drive was mounted and files copied to or from it, or an autorun-style payload executed from removable media.",
+      ["hostname","username","device_id","device_serial","files_copied","total_size_mb","file_types","process","policy_exception"],
+      ["Identify the device (vendor/serial) and whether it is approved","Review files copied: sensitive classification, volume, archive formats","Check whether anything executed from the device (LNK, EXE, scripts)","Compare to the user's role and any HR context (resignation, access change)"],
+      ["Block unapproved removable storage via endpoint policy","Recover or account for copied data; involve HR/legal if intentional","Scan the host and device if executables ran"],
+      "DeviceEvents | where ActionType == \"UsbDriveMounted\" | project Timestamp, DeviceName, InitiatingProcessAccountName, AdditionalFields"),
+    NT("n_insider","generic","🚪","Departing Employee Bulk Download / Insider Threat","high",["T1530","T1567","T1074"],
+      "Unusual volume of file downloads, cloud syncs, or personal-email uploads by a user who is resigning, on notice, or under performance review.",
+      ["username","hr_status","files_downloaded","total_size_mb","destinations","sensitive_labels_hit","time_window","manager_informed"],
+      ["Confirm HR context through the proper channel before action","Quantify what was accessed vs the user's normal baseline and job need","Identify destinations: USB, personal cloud, email, print, GenAI sites","Preserve logs and evidence under the insider-investigation procedure"],
+      ["Restrict access and monitoring per policy with HR/legal approval","Retrieve or require return of data; issue legal notices if required","Add DLP rules for departing-employee watchlists"],
+      "OfficeActivity | where Operation in (\"FileDownloaded\",\"FileCopied\") | summarize Files=count() by UserId, bin(TimeGenerated,1d) | where Files > 300"),
+    NT("n_shadowai","generic","🤖","Sensitive Data Sent to Generative AI (Shadow AI)","medium",["T1567"],
+      "DLP/CASB detected sensitive content (source code, customer data, credentials) pasted or uploaded to an unsanctioned generative-AI service.",
+      ["username","ai_service","data_classification","content_summary","upload_method","dlp_policy","volume","approved_tool"],
+      ["Identify the service and whether it is sanctioned and covered by an enterprise agreement","Review what was shared and its classification (PII, secrets, regulated data)","Check for credentials or API keys in the content and rotate them if present","Determine intent and prior incidents for the user"],
+      ["Rotate exposed secrets; request deletion where the vendor allows","Provide an approved AI tool and block or coach on unsanctioned ones","Tune DLP and CASB policies for GenAI categories"],
+      "Review CASB/proxy logs for uploads or POSTs to GenAI domains with DLP matches, grouped by user and classification"),
+    NT("n_miner","generic","⛏","Cryptomining / Resource Hijacking","medium",["T1496","T1059"],
+      "Sustained high CPU/GPU use and connections to mining pools or stratum ports on an endpoint, server or cloud workload.",
+      ["hostname","process","cpu_usage","pool_address","dest_port","cloud_resource","first_seen","initial_access"],
+      ["Confirm miner binary/process and pool connection (stratum ports 3333/4444/5555/14444)","Determine how it arrived: exposed service, leaked key, container image, malware","Check for persistence and other tooling; cloud: new instances and billing spikes","Scope for the same process, wallet or pool elsewhere"],
+      ["Kill and remove the miner, persistence and any new cloud resources","Patch or lock down the entry point; rotate exposed credentials","Alert on mining-pool traffic and sudden cost anomalies"],
+      "DeviceNetworkEvents | where RemotePort in (3333,4444,5555,7777,14444) or RemoteUrl has_any (\"pool.\",\"xmr\",\"nanopool\",\"minexmr\") | summarize Hosts=dcount(DeviceName) by RemoteUrl, RemotePort"),
+    NT("n_bec","generic","💸","BEC / Invoice or Payment Fraud","high",["T1566.002","T1534","T1657"],
+      "Email impersonating an executive or vendor requests a payment, gift cards, or a change to bank details, often from a lookalike domain or a compromised mailbox.",
+      ["recipient","sender","sender_domain","reply_to","subject","requested_action","amount","payment_made","bank_details_changed"],
+      ["Check sender authenticity: lookalike/homoglyph domain, reply-to mismatch, SPF/DKIM/DMARC","Verify the request out-of-band using known contact details, not those in the email","Determine whether any payment or bank change already happened and notify finance","Check whether a real mailbox is compromised (rules, forwarding, sign-ins)"],
+      ["If funds sent: contact the bank immediately for recall and report to law enforcement","Block lookalike domains and add external-sender banners","Reinforce vendor bank-change verification procedures"],
+      "Search mail trace for external senders with display names matching executives/vendors and Reply-To domains that differ from From; pivot on the sender domain age"),
+    NT("n_package","generic","📦","Malicious Package / Developer Supply Chain","high",["T1195.001","T1195.002","T1059"],
+      "A dependency, install script or developer tool pulled in malicious code (typosquat, hijacked maintainer, poisoned build step), often stealing tokens and keys from the dev or CI host.",
+      ["hostname","username","package_name","version","registry","install_script","outbound_connections","secrets_exposed","build_pipeline"],
+      ["Review lockfile and manifest diffs for new or typosquatted packages and recent version bumps","Inspect install/postinstall scripts and network calls made during install","Identify which hosts and pipelines pulled the package and what secrets were reachable","Check the package against advisories (OSV, GitHub, vendor alerts)"],
+      ["Remove/pin the package, rebuild from clean caches and rotate all exposed tokens and keys","Block the malicious package/registry path and notify maintainers","Enable dependency pinning, provenance checks and egress control for CI"],
+      "Review package-manager and CI logs for installs of the package, then hunt process and network events from build hosts during install windows"),
+  );
+
+  // ── Batch 3: Defender family + other security-tool alerts, each with a full SOP ──
+  const ST = (id, platform, icon, name, severity, mitre, desc, f, sop, hunt) => ({ id, platform, icon, name, severity, mitre, desc, fields:[...AW_BASE, ...f, ...AW_END], triage_steps:[...sop.look, ...sop.dig], recommendations:sop.mit, sop, hunt, isNew:true });
+  AW_TEMPLATES.push(
+    // ─ Microsoft Defender for Endpoint ─
+    ST("d_mde_malware","defender","🦠","[MDE] Malware Detected — Not Remediated / Still Active","high",["T1204.002","T1105"],
+      "Defender Antivirus detected malware but the threat is active, blocked-only, or remediation failed. A cleaned detection is lower risk than one still running.",
+      ["hostname","username","threat_name","file_path","file_hash_sha256","remediation_status","process_running","delivery_vector"],
+      { look:["Open the alert: threat name, file path, and whether status is Remediated, Blocked, or Active","Check if the file executed or only landed on disk (process tree, Execution state)","Confirm the device's AV/EDR is healthy and signatures are current"],
+        dig:["Trace how it arrived: email, browser download, USB, lateral SMB copy, ClickFix","Check for follow-on activity: new processes, persistence, outbound connections after detection","Search the tenant for the same hash, file name and path"],
+        fp:"Pen-test tools, admin utilities flagged as PUA/HackTool, security-research samples.",
+        esc:"Process was running, persistence exists, or the same hash appears on several devices.",
+        mit:["Run a full scan, quarantine the file, and isolate the device if it executed","Block the hash/URL via custom indicators and remove persistence","Reset credentials used on the device if execution is confirmed"] },
+      `DeviceEvents | where ActionType == "AntivirusDetection" | extend t=parse_json(AdditionalFields) | project Timestamp, DeviceName, FileName, FolderPath, SHA256, ThreatName=tostring(t.ThreatName)`),
+    ST("d_mde_amsi","defender","🧠","[MDE] Suspicious AMSI / Fileless Script Detection","high",["T1059.001","T1027","T1620"],
+      "AMSI flagged obfuscated or in-memory script content (PowerShell, VBScript, JScript, .NET reflection), typical of loaders, C2 stagers and ClickFix payloads.",
+      ["hostname","username","script_host","parent_process","amsi_content_snippet","decoded_content","download_url","network_after"],
+      { look:["Read the AMSI content snippet and the host process (powershell, wscript, mshta, dotnet)","Identify the parent process: Office, browser, explorer.exe (Run dialog), RMM, scheduled task","Check whether the script reached out to the network or dropped files"],
+        dig:["Decode Base64/obfuscation (CyberChef or the Script Analyzer tab) and extract URLs/IPs","Review PowerShell 4104 script-block logs for the full script","Look for injection, credential access or persistence right after"],
+        fp:"Admin automation, software deployment scripts, red-team exercises.",
+        esc:"Decoded content downloads and executes a payload or touches LSASS/credentials.",
+        mit:["Isolate the device if a payload ran; kill the process tree","Block extracted URLs/IPs; add constrained language mode / WDAC for scripting","Hunt the same command or script hash across the fleet"] },
+      `DeviceEvents | where ActionType has "Amsi" | project Timestamp, DeviceName, ActionType, InitiatingProcessFileName, InitiatingProcessCommandLine, AdditionalFields`),
+    ST("d_mde_credtool","defender","🔑","[MDE] Credential Theft Tool Detected (Mimikatz / HackTool)","critical",["T1003.001","T1003.002"],
+      "A known credential-dumping tool or command (sekurlsa, lsadump, procdump of LSASS, SAM export) was detected. Assume credentials on the host are exposed.",
+      ["hostname","username","tool_or_command","target","dump_file_path","parent_process","accounts_logged_on","lateral_activity_after"],
+      { look:["Confirm tool/command and the target (LSASS, SAM, NTDS) and whether the action succeeded","List accounts logged on to the host (admins, service accounts) — these are the exposure","Check for a dump file written to disk and any archive/exfil of it"],
+        dig:["Find how the tool arrived and who ran it (initial access, RMM, hands-on-keyboard)","Search for authentication with exposed accounts from new hosts in the following hours","Look for DCSync, Kerberoasting or ticket activity from the same source"],
+        fp:"Authorized red team or pen-test with a signed scope; very rarely benign.",
+        esc:"Any domain admin or service-account credential was on the host.",
+        mit:["Isolate the device and preserve memory/disk if possible","Reset every credential that was logged on; reset krbtgt if domain admin was exposed","Enable Credential Guard and LSASS RunAsPPL; block the tool hash"] },
+      `DeviceProcessEvents | where ProcessCommandLine has_any ("sekurlsa::","lsadump::","privilege::debug") or (ProcessCommandLine has "lsass" and ProcessCommandLine has_any ("procdump","comsvcs","MiniDump"))`),
+    ST("d_mde_ransom","defender","🔒","[MDE] Ransomware Behavior Detected","critical",["T1486","T1490"],
+      "Defender detected mass file modification, shadow-copy deletion or recovery-disabling consistent with ransomware execution.",
+      ["hostname","username","process","files_modified_count","extensions","vss_deleted","ransom_note","network_shares_affected"],
+      { look:["Confirm the process, user and how many files changed; check for ransom notes","Check shadow-copy deletion and bcdedit/recovery changes","Identify every device showing the same behavior right now"],
+        dig:["Determine initial access and any earlier alerts (RMM, BYOVD, credential theft, vishing)","Check mapped drives, file servers and backup systems for encryption","Identify the account used and whether it is privileged"],
+        fp:"Backup/encryption software and bulk file-conversion jobs (verify with the owner).",
+        esc:"Always escalate: activate the incident response plan immediately.",
+        mit:["Isolate affected devices and disable the compromised account; do not reboot","Protect backups and block lateral movement paths (SMB/RDP)","Preserve evidence, engage IR/legal, and restore from clean backups"] },
+      `DeviceProcessEvents | where ProcessCommandLine has_any ("vssadmin delete shadows","wmic shadowcopy delete","recoveryenabled no","wbadmin delete")`),
+    // ─ Microsoft Defender for Office 365 ─
+    ST("d_mdo_zap","defender","📧","[MDO] Email Removed After Delivery (ZAP) — Malicious URL / File","medium",["T1566.001","T1566.002"],
+      "Zero-hour auto purge removed a message after delivery. The risk is whether users opened or clicked it before it was removed.",
+      ["recipient","sender","subject","network_message_id","delivery_time","zap_time","user_clicked_or_opened","url_or_attachment"],
+      { look:["Check the time between delivery and removal — the gap is the exposure window","See whether any recipient clicked the link or opened the attachment (Threat Explorer)","Confirm how many recipients got the same campaign"],
+        dig:["Detonate the URL/attachment; extract sender infrastructure and lookalike domains","Review sign-ins and endpoint activity for recipients who interacted","Search other mailboxes for the same sender, subject, URL or attachment hash"],
+        fp:"Bulk marketing mail later reclassified; vendor newsletters.",
+        esc:"Any recipient clicked and entered credentials or opened the attachment.",
+        mit:["For interacting users: reset password, revoke sessions, scan the endpoint","Block sender/domain/URL and submit to Microsoft if missed","Purge remaining copies and add a mail-flow rule if the campaign continues"] },
+      `EmailPostDeliveryEvents | where ActionType has "ZAP" | project Timestamp, NetworkMessageId, ActionType, ActionResult, RecipientEmailAddress`),
+    ST("d_mdo_click","defender","🖱","[MDO] Potentially Malicious URL Click Detected","high",["T1566.002","T1204.001"],
+      "A user clicked a link later found malicious, or a click-through was allowed past a Safe Links warning.",
+      ["user","url","click_time","click_through","sender","device","credentials_entered","post_click_activity"],
+      { look:["Confirm the URL verdict, whether Safe Links blocked it, and if the user clicked through","Check what the page was: credential phish, AiTM kit, malware download, QR landing","Check whether the user entered credentials or downloaded a file"],
+        dig:["Review the user's sign-ins and token activity after the click (risky IPs, new devices)","Check endpoint for downloads and process execution at click time","Find other users who clicked the same URL"],
+        fp:"Scanner/sandbox clicks and security-awareness simulations.",
+        esc:"Credentials were submitted or a download executed.",
+        mit:["If creds submitted: revoke sessions, reset password, re-register MFA","Block the URL/domain and purge the email","Notify the user; add click-through blocking for high-risk categories"] },
+      `UrlClickEvents | where ActionType has "ClickAllowed" or IsClickedThrough == true | project Timestamp, AccountUpn, Url, ActionType, IsClickedThrough`),
+    ST("d_mdo_spam","defender","📤","[MDO] Compromised User Sending Spam / User Restricted from Sending","high",["T1534","T1078"],
+      "A mailbox sent abnormal outbound volume and was restricted. Usually means the account is compromised and used for phishing.",
+      ["upn","messages_sent","unique_recipients","timespan","sample_subject","src_ip","inbox_rules_found","signin_anomaly"],
+      { look:["Review the outbound messages: subject, links, attachments, recipients","Check sign-ins around the first outbound spike (IP, device, legacy auth)","Check inbox rules and forwarding set on the mailbox"],
+        dig:["Identify how the account was compromised (phish, AiTM, password spray)","Find internal recipients of the malicious mail and external victims","Review other actions: OAuth consents, MFA changes, file downloads"],
+        fp:"Legitimate bulk mailer, newsletter or mass notification sent from a user mailbox.",
+        esc:"Sign-in came from an attacker IP or admin/finance accounts were involved.",
+        mit:["Reset password, revoke sessions, remove rogue rules/consents, then unblock sending","Purge the outbound spam and notify affected recipients","Enforce MFA and block legacy authentication"] },
+      `EmailEvents | where EmailDirection == "Outbound" | summarize Sent=count(), Recipients=dcount(RecipientEmailAddress) by SenderFromAddress, bin(Timestamp,1h) | where Sent > 100`),
+    // ─ Microsoft Defender for Identity ─
+    ST("d_mdi_honeytoken","defender","🍯","[MDI] Honeytoken Account Activity","critical",["T1078","T1087.002"],
+      "Any use of a decoy (honeytoken) account is near-certain malicious: attacker enumeration, credential testing or lateral movement.",
+      ["honeytoken_account","activity_type","src_host","src_ip","protocol","time_window","source_user","other_alerts_same_source"],
+      { look:["Identify the source device/IP and the activity type (logon attempt, LDAP query, Kerberos request)","Confirm the account is genuinely an unused honeytoken, not a service account","Pull all other activity from the same source over the last 24-72 hours"],
+        dig:["Determine whether the source is a known scanner/admin tool or an unknown/compromised host","Look for recon (BloodHound/SharpHound), credential theft and lateral movement from the source","Trace how the source host was compromised"],
+        fp:"Vulnerability scanners or inventory tools sweeping accounts (verify scanner IPs).",
+        esc:"Source is not an approved scanner — treat as active intrusion.",
+        mit:["Isolate the source host and disable the user session that triggered it","Hunt for the same source activity against real accounts","Rotate credentials exposed on the source and strengthen tiering"] },
+      `IdentityLogonEvents | where AccountName in~ ("<honeytoken_sam_account>") | project Timestamp, AccountName, DeviceName, IPAddress, LogonType, Protocol`),
+    ST("d_mdi_recon","defender","🗺","[MDI] Active Directory Reconnaissance (SMB / LDAP / BloodHound-style)","high",["T1087.002","T1018","T1069.002","T1482"],
+      "Mass enumeration of users, groups, sessions, SPNs or trusts from a single host — typical of BloodHound/SharpHound or manual attacker discovery.",
+      ["src_host","src_ip","account_name","recon_type","query_count","timespan","target_dc","tool_indicator"],
+      { look:["Confirm recon type (SAMR, SMB session enumeration, LDAP) and query volume from the source","Identify the account running it and whether it is expected (admin, scanner)","Check what else the source did: new processes, tool downloads, logons"],
+        dig:["Look for SharpHound/BloodHound artifacts (zip of JSON, ldap queries for adminCount, SPNs)","Check if the account was recently compromised or newly privileged","Follow with hunting for Kerberoasting, DCSync and lateral movement from that host"],
+        fp:"Authorized AD health tools, inventory scanners, Azure AD Connect.",
+        esc:"Unknown host/account or recon is followed by credential access.",
+        mit:["Isolate the source and reset the account used","Restrict anonymous/SAM-R enumeration and apply the Net Cease hardening","Tier admin accounts and monitor for BloodHound paths to Tier 0"] },
+      `IdentityQueryEvents | where ActionType in ("SAMR query","SMB session enumeration") | summarize Q=count() by DeviceName, AccountName, ActionType, bin(Timestamp,1h) | where Q > 50`),
+    ST("d_mdi_ntlm","defender","🔁","[MDI] Suspected NTLM Relay / Pass-the-Hash","high",["T1550.002","T1557.001"],
+      "NTLM authentication patterns indicate hash replay or relay: one account authenticating to many hosts, or authentication from a host the user is not on.",
+      ["account_name","src_host","target_hosts","protocol","logon_type","timespan","coercion_indicator","preceding_cred_theft"],
+      { look:["Check the account, source device and target list; note NTLM vs Kerberos","Compare source host to where the user is actually working","Look for coercion tools (PetitPotam, printer bug) or poisoning (Responder) near the time"],
+        dig:["Find the earlier credential theft that produced the hash","Review actions on each target host (service creation, remote exec, file access)","Check for relays to LDAP/AD CS indicating privilege escalation"],
+        fp:"Legacy apps using NTLM, scripts running under service accounts across many hosts.",
+        esc:"Targets include servers/DCs or privileged accounts.",
+        mit:["Isolate the source host; reset the account and any exposed hashes","Enforce SMB/LDAP signing and EPA; restrict NTLM","Block coercion paths and patch relay-related vulnerabilities"] },
+      `IdentityLogonEvents | where Protocol == "Ntlm" | summarize Targets=dcount(DestinationDeviceName) by AccountName, DeviceName, bin(Timestamp,1h) | where Targets > 5`),
+    ST("d_mdi_dcsync","defender","🧬","[MDI] Suspected DCSync / DCShadow (Directory Replication Abuse)","critical",["T1003.006","T1207"],
+      "A non-domain-controller requested directory replication (DCSync) or registered as a rogue DC (DCShadow) to steal password hashes or inject changes.",
+      ["src_host","src_ip","account_name","dc_targeted","replication_event","changes_made","time_window","admin_rights_source"],
+      { look:["Confirm the requesting host is not a domain controller or Azure AD Connect","Identify the account and how it obtained replication rights","Check event 4662 with replication GUIDs and any new DC registrations"],
+        dig:["Review recent privilege changes: Replicating Directory Changes permissions, domain admin additions","Determine what was replicated (krbtgt, admins) or what was injected","Trace the host's compromise and earlier credential theft"],
+        fp:"Azure AD Connect and legitimate DC replication partners.",
+        esc:"Always critical if the source is not an approved replica — assume domain compromise.",
+        mit:["Isolate the source; remove unauthorized replication rights","Reset krbtgt twice and reset all privileged credentials","Rebuild or deeply review affected hosts; audit AD for injected changes"] },
+      `IdentityDirectoryEvents | where ActionType has "replication" | project Timestamp, ActionType, AccountName, DeviceName, IPAddress, AdditionalFields`),
+    // ─ Microsoft Defender for Cloud Apps ─
+    ST("d_mdca_oauth","defender","🧩","[MDCA] Risky OAuth App / App Governance Alert","high",["T1528","T1550.001"],
+      "An OAuth app with high privileges, unverified publisher or anomalous behavior (mass mail/file access) was flagged.",
+      ["app_name","app_id","publisher_verified","permissions","consented_by","users_consented","anomalous_activity","first_seen"],
+      { look:["Review the app: publisher verification, permissions (Mail.ReadWrite, Files.ReadWrite.All, full_access), consent type","Identify who consented, when, and how many users","Check the app's recent API activity for bulk mail/file access"],
+        dig:["Determine how users were lured (phish, vishing, ConsentFix) and the app's registration origin","Review mailbox and SharePoint access by the app's service principal","Check for secrets/certificates added to the app registration"],
+        fp:"Legitimate business or ISV apps with broad permissions (confirm with owners).",
+        esc:"Admin consent granted or the app accessed data of many users.",
+        mit:["Disable the app and revoke consent grants and refresh tokens","Reset affected users and remove app credentials","Restrict user consent; require admin approval workflow"] },
+      `OAuthAppInfo | where PrivilegeLevel == "High" or tostring(Permissions) has_any ("Mail.ReadWrite","Files.ReadWrite.All","full_access_as_app") | project OAuthAppId, AppName, PrivilegeLevel, VerifiedPublisher, Permissions`),
+    ST("d_mdca_cloudransom","defender","☁","[MDCA] Ransomware Activity in Cloud Storage (OneDrive / SharePoint)","critical",["T1486","T1530"],
+      "A user account is modifying or renaming files at high speed in cloud storage, consistent with encryption syncing up from an infected endpoint.",
+      ["upn","files_modified","timespan","device","extensions_changed","sync_client","endpoint_alerts","versions_available"],
+      { look:["Confirm the volume and file-type changes, and which device/sync client is the source","Check the endpoint for ransomware behavior in parallel","Identify shared libraries/sites impacted"],
+        dig:["Review version history to find the last clean point-in-time","Check for lateral spread via shared folders and other synced users","Trace initial infection and the account's recent sign-ins"],
+        fp:"Bulk legitimate file moves, migrations or rename scripts.",
+        esc:"Endpoint shows ransomware behavior or multiple users are affected.",
+        mit:["Suspend the user and block the sync client/device","Isolate the endpoint; restore files from version history or backup","Run endpoint cleanup and credential reset; engage IR"] },
+      `CloudAppEvents | where ActionType in ("FileModified","FileRenamed") | summarize n=count() by AccountObjectId, bin(Timestamp,10m) | where n > 500`),
+    ST("d_mdca_share","defender","🔗","[MDCA] Unusual External File Sharing Spike","medium",["T1567","T1537"],
+      "A user created many anonymous links or shared many files externally in a short period, a sign of exfiltration or a compromised account.",
+      ["upn","shares_created","external_recipients","sensitivity_labels","timespan","src_ip","approved_project","hr_context"],
+      { look:["Review what was shared: sensitivity labels, volume, external domains and link types","Confirm whether this matches an approved project or vendor exchange","Check sign-in context (IP, device, MFA) for the sharing session"],
+        dig:["Check for downloads by the external recipients and anonymous link access logs","Review the user's other activity: mass downloads, forwarding rules, USB","Compare to HR/offboarding context via the proper channel"],
+        fp:"Project handovers, agency/vendor collaboration, marketing asset distribution.",
+        esc:"Sensitive/regulated data shared with unknown domains.",
+        mit:["Remove anonymous/external links and revoke access","Reset account and sessions if compromise is suspected","Tighten external sharing policy and DLP for labeled data"] },
+      `OfficeActivity | where Operation in ("SharingSet","AnonymousLinkCreated","SecureLinkCreated","AddedToSecureLink") | summarize n=count() by UserId, bin(TimeGenerated,1h) | where n > 50`),
+    // ─ Microsoft Defender for Cloud ─
+    ST("d_mdc_kv","defender","🗝","[MDC] Key Vault — Anomalous Access / Mass Secret Retrieval","high",["T1555.006","T1078.004"],
+      "Unusual or high-volume secret/key reads from a Key Vault by a new identity or IP, suggesting credential theft or post-compromise secret harvesting.",
+      ["key_vault","caller_identity","caller_ip","operations","secret_count","timespan","normal_baseline","identity_risk"],
+      { look:["Identify the caller (user, service principal, managed identity) and IP","Compare volume and secrets accessed to the identity's normal baseline","Check whether the identity or IP is new or risky"],
+        dig:["Review what secrets/keys were read and what they unlock (databases, storage, CI/CD)","Check the identity's sign-ins and role assignments, and recent changes to access policies","Look for use of the retrieved secrets elsewhere"],
+        fp:"Deployments, app restarts and startup pulls by automation.",
+        esc:"Secrets protecting production data or admin credentials were read by an unknown identity.",
+        mit:["Rotate all secrets accessed and revoke the identity's sessions/credentials","Tighten Key Vault RBAC, firewall and private endpoints","Alert on mass secret reads and enable soft delete/purge protection"] },
+      `AzureDiagnostics | where ResourceProvider == "MICROSOFT.KEYVAULT" and OperationName in ("SecretGet","SecretList","KeyGet") | summarize n=count() by CallerIPAddress, bin(TimeGenerated,1h) | where n > 50`),
+    ST("d_mdc_storage","defender","🗄","[MDC] Storage Account — Anomalous Access / Data Exfiltration","high",["T1530","T1537"],
+      "Access to storage from Tor, unusual IPs, or anonymous access, or an unusually large download — possible data theft or exposed container.",
+      ["storage_account","container","caller_ip","auth_type","bytes_downloaded","operation","timespan","public_access_enabled"],
+      { look:["Check the alert type: unusual location, anonymous access, Tor, large download","Review the authentication method (SAS, key, Entra) and the caller IP","Check whether the container is public or a SAS token leaked"],
+        dig:["Review storage logs for objects listed/downloaded and total bytes","Trace where the SAS/key came from (repo, infostealer, misconfig)","Check for write/delete operations or malware uploads"],
+        fp:"Legitimate partners/CDNs, backup tools and migrations from new IPs.",
+        esc:"Sensitive data was downloaded or public access was enabled unexpectedly.",
+        mit:["Rotate account keys and revoke SAS tokens; disable public access","Restrict network access with firewall/private endpoints","Notify data owners and assess breach obligations"] },
+      `StorageBlobLogs | where OperationName in ("GetBlob","ListBlobs") | summarize Bytes=sum(ResponseBodySize), Requests=count() by CallerIpAddress, AccountName, bin(TimeGenerated,1h) | order by Bytes desc`),
+    ST("d_mdc_k8s","defender","☸","[MDC] Kubernetes / Container Suspicious Activity","high",["T1610","T1611","T1613"],
+      "Privileged container, exec into a pod, new cluster-admin binding, crypto-miner image or access to the cloud metadata service from a pod.",
+      ["cluster","namespace","pod","image","principal","action","src_ip","privileged"],
+      { look:["Identify the action (exec, privileged pod, role binding) and who performed it","Check the image source and digest for unknown or public registries","Review what the pod can reach: service account permissions and network"],
+        dig:["Inspect pod/container processes and outbound connections (miner, reverse shell)","Check for access to the metadata endpoint (IMDS) and stolen node credentials","Review audit logs for other namespaces touched by the same principal"],
+        fp:"Debugging by platform engineers, CI/CD deploys of privileged agents.",
+        esc:"Cluster-admin was granted or node credentials were accessed.",
+        mit:["Isolate/delete the pod and revoke the principal's access","Rotate service account tokens and any exposed secrets","Enforce Pod Security Standards, admission control and image allow-lists"] },
+      `AKSAudit | where Verb == "create" and RequestUri has_any ("clusterrolebindings","pods/exec") | project TimeGenerated, Verb, RequestUri, User, SourceIps`),
+    // ─ Defender XDR ─
+    ST("d_xdr_incident","defender","🧵","[XDR] Multi-Stage Incident (Correlated Attack Story)","high",["T1190","T1566","T1078","T1021"],
+      "Defender XDR grouped several alerts (email, endpoint, identity, cloud) into one incident. Work the story, not individual alerts.",
+      ["incident_id","incident_name","alert_count","affected_devices","affected_users","first_alert_time","last_alert_time","attack_stages"],
+      { look:["Open the incident graph and read the attack story from first to last alert","List all affected devices, users, mailboxes and cloud apps","Identify the earliest alert — that is the likely entry point"],
+        dig:["Validate each key alert (true or false positive) and link evidence between them","Check for activity outside the incident scope that shares IOCs (hashes, IPs, accounts)","Determine impact: data accessed, credentials exposed, persistence installed"],
+        fp:"Over-correlation of unrelated benign alerts on the same noisy device.",
+        esc:"Incident spans multiple stages (access + credential theft + lateral movement) or touches privileged accounts.",
+        mit:["Contain devices/users per the playbook (isolate, disable, revoke sessions)","Remediate persistence and block IOCs tenant-wide","Close with a documented timeline, root cause and lessons learned"] },
+      `AlertInfo | join kind=inner AlertEvidence on AlertId | summarize Alerts=dcount(AlertId), Titles=make_set(Title) by DeviceName | where Alerts > 2`),
+    // ─ CrowdStrike ─
+    ST("d_cs_overwatch","crowdstrike","🦅","[CS] Hands-on-Keyboard Intrusion (Falcon OverWatch / Escalation)","critical",["T1059","T1021","T1078"],
+      "OverWatch or a high-fidelity Falcon detection indicates an interactive human adversary: discovery commands, tool staging, credential access and lateral movement.",
+      ["hostname","username","detection_name","first_seen","commands_observed","tools_dropped","lateral_targets","overwatch_case"],
+      { look:["Read the OverWatch notification/detection and the exact commands observed","Open the process tree and timeline on the host","Identify the account being used and from where it logged in"],
+        dig:["Search the tenant for the same commands, tool names/hashes and accounts","Map lateral movement targets and credentials accessed","Establish initial access (VPN, RMM, phishing, vulnerable edge device)"],
+        fp:"Authorized admin sessions or red-team exercises (verify with change records).",
+        esc:"Treat as confirmed breach: engage the IR lead.",
+        mit:["Network-contain affected hosts in Falcon and disable the compromised accounts","Block IOCs; reset credentials exposed on contained hosts","Preserve evidence and scope for persistence before eviction"] },
+      `#event_simpleName=ProcessRollup2 ComputerName=?hostname | table([@timestamp, UserName, ImageFileName, CommandLine, ParentBaseFileName])`),
+    ST("d_cs_identity","crowdstrike","🪪","[CS] Falcon Identity — Stealthy Privilege Escalation / Risky Credential","high",["T1078","T1068","T1098"],
+      "Falcon Identity Protection flagged anomalous privileged behavior: new elevated rights, unusual service access, or credential risk indicators.",
+      ["account","risk_score","detection_type","src_host","target_resource","privilege_change","time_window","mfa_state"],
+      { look:["Review the detection type, account and risk factors","Confirm whether the privilege change matches an approved change","Check the source host and recent authentication events"],
+        dig:["Trace what the account accessed after the change","Look for credential theft or relay earlier on the source","Check group membership and ACL changes in AD"],
+        fp:"Planned admin work and onboarding of service accounts.",
+        esc:"Domain admin or Tier 0 assets are involved.",
+        mit:["Revert unauthorized privilege and force MFA/step-up for the account","Reset credentials and review the source host","Enforce just-in-time admin and Tier 0 protections"] },
+      `Review Falcon Identity detections for the account and correlate with Windows events 4728/4732/4756 (group changes) and 4624/4769 around the same time`),
+    // ─ Network / email / cloud / vuln tools ─
+    ST("d_pan_c2","generic","🔥","[Palo Alto] Spyware C2 Callback / WildFire Malicious Verdict","high",["T1071","T1568"],
+      "Firewall threat logs show a host calling a known C2 domain/IP (DNS sinkhole hit) or downloading a file WildFire judged malicious.",
+      ["src_ip","hostname","dest_ip","domain","threat_name","action","wildfire_verdict","file_hash_sha256"],
+      { look:["Check the action (blocked vs allowed) and the threat name/category","Map the internal source IP to a host and user (DHCP/EDR)","For sinkhole hits: the host tried to reach a known-bad domain"],
+        dig:["On the host: find the process making the DNS/HTTP request and its origin","Check if any connection was allowed to the same infrastructure","Look up the hash/domain (VT, WildFire report) and scan for it fleet-wide"],
+        fp:"Researcher/test devices and old stale malware domains resolving from cached traffic.",
+        esc:"Traffic was allowed or the host shows malware execution.",
+        mit:["Isolate/clean the host and block the domain/IP on all controls","Reset credentials if infostealer/RAT confirmed","Add the IOC to threat prevention/EDR custom blocks"] },
+      `index=pan* (spyware OR "command-and-control" OR sinkhole) | stats count by src_ip, dest_ip, action  // adjust field names to your Palo Alto TA`),
+    ST("d_mail_gw","generic","📮","[Email Gateway] Malicious URL Click Permitted / Attachment Delivered (Proofpoint, Mimecast)","high",["T1566.002","T1204.001"],
+      "Gateway telemetry (e.g. Proofpoint TAP, Mimecast) shows a click that was permitted or a malicious attachment delivered to the inbox.",
+      ["recipient","sender","subject","threat_id","url_or_attachment","click_time","classification","campaign"],
+      { look:["Confirm the threat classification and whether the click/open was permitted","Check whether the message is still in inboxes and who else received it","Note the campaign name or threat ID for correlation"],
+        dig:["Detonate the URL/file; extract C2 and lookalike domains","Check the clicking user's endpoint and sign-in activity","Search all mailboxes and proxy logs for the same indicators"],
+        fp:"Pre-delivery scanner clicks and awareness simulations.",
+        esc:"Permitted click by a privileged/finance user or credentials entered.",
+        mit:["Pull the message from all mailboxes and block sender/URL","Reset credentials/revoke sessions for interacting users","Tune gateway policies (URL rewrite, sandboxing) and report to the vendor"] },
+      `Use the gateway console/API (e.g. TAP clicksPermitted) filtered by threat ID, then pivot recipients into proxy and endpoint logs`),
+    ST("d_guardduty","generic","🛰","[AWS GuardDuty] High-Severity Finding","high",["T1552.005","T1078.004"],
+      "GuardDuty raised a high-severity finding such as instance credential exfiltration, backdoor behavior, or crypto-mining on EC2/EKS.",
+      ["account_id","region","finding_type","severity","resource","principal","remote_ip","first_seen"],
+      { look:["Read the finding type, resource and remote IP; check severity and count","Identify the resource owner and workload purpose","Check for the same principal/credentials used from outside AWS"],
+        dig:["Review CloudTrail for the principal around the finding (CreateAccessKey, role assumption, S3 reads)","Inspect the instance/container for malware or miners and look at IMDS use","Check for new IAM users, public resources and disabled logging"],
+        fp:"Pen tests, security scanners and known partner IPs (check suppression rules).",
+        esc:"Credential exfiltration or data access from an external IP is confirmed.",
+        mit:["Revoke/rotate exposed credentials and isolate the instance via security group","Snapshot for forensics, then rebuild from a clean image","Enforce IMDSv2, least-privilege roles and GuardDuty auto-remediation"] },
+      `index=aws sourcetype=aws:cloudwatch:guardduty detail.severity>=7 | table _time, detail.type, detail.severity, detail.resource.instanceDetails.instanceId`),
+    ST("d_ids","generic","📡","[IDS/IPS] ET MALWARE / C2 Signature Hit (Suricata, Snort)","medium",["T1071","T1190"],
+      "A network sensor matched a malware, trojan or exploit signature. Value depends on direction and whether the target responded.",
+      ["src_ip","dest_ip","dest_port","signature","direction","payload_snippet","response_seen","hostname"],
+      { look:["Read the signature, direction (inbound exploit vs outbound C2) and ports","Map internal IPs to hosts/users","Check for a response or session continuing after the alert"],
+        dig:["Pull full packet capture/flow data for the session","On the host: identify the process behind the connection","Check reputation of external IPs/domains and look for repeats from the same source"],
+        fp:"Noisy old signatures, scanners hitting closed services, test traffic.",
+        esc:"Outbound C2 from an internal host or a successful exploit response.",
+        mit:["Block the external IP/domain and isolate affected internal hosts","Patch the exploited service or apply virtual patching","Tune/suppress only after validating the false positive"] },
+      `index=ids (alert.signature="ET MALWARE*" OR alert.signature="ET TROJAN*") | stats count by src_ip, dest_ip, alert.signature`),
+    ST("d_vuln_kev","generic","🧯","[Tenable / Qualys] Critical Vulnerability on Internet-Facing Asset (KEV / Exploited)","critical",["T1190"],
+      "A vulnerability scanner or advisory shows a critical, actively exploited (CISA KEV) flaw on an externally exposed asset.",
+      ["asset","cve","cvss_epss","exposed_to_internet","patch_available","exploitation_evidence","asset_owner","compensating_controls"],
+      { look:["Confirm the CVE, affected version and that the asset is really internet-exposed","Check CISA KEV/vendor advisories and EPSS for active exploitation","Identify the asset owner and business criticality"],
+        dig:["Search logs for exploitation attempts and post-exploitation (web shells, new accounts, odd processes)","Check threat intel for IOCs tied to the CVE and hunt for them","Verify the asset was not already compromised before patching"],
+        fp:"Scanner false positives from banner-based detection or backported patches.",
+        esc:"Any evidence of exploitation or the asset is an edge/VPN device.",
+        mit:["Patch or apply the vendor mitigation immediately; restrict exposure","Add WAF/IPS virtual patch while patching is pending","If compromise is suspected, isolate and treat as an incident"] },
+      `Cross-check the CVE against the CISA KEV catalog and EPSS, then search web/proxy/EDR logs on the asset for exploit patterns and post-exploitation artifacts`),
+    ST("d_canary","generic","🪤","Honeypot / Canary Token Triggered","critical",["T1078","T1083"],
+      "A decoy file, credential, share or host was touched. Legitimate users should never interact with it, so this is very high fidelity.",
+      ["canary_name","canary_type","trigger_time","src_ip","src_host","user_agent","account_used","other_activity_same_source"],
+      { look:["Identify which canary fired, where it was placed, and the triggering IP/host/account","Confirm the source is not a scanner or backup/indexing job","Pull all activity from the source over the last 72 hours"],
+        dig:["Determine if the source host/account is compromised and how","Look for enumeration, credential use and lateral movement from the same source","Check whether real assets near the canary were accessed"],
+        fp:"Backup/indexing/AV scans crawling shares; planned security tests.",
+        esc:"Source is unknown or internal host is behaving like an attacker.",
+        mit:["Isolate the source host/account and preserve evidence","Hunt the source's activity against real resources","Rotate any credentials found on the compromised host"] },
+      `Pivot on the trigger source IP/host/account across EDR, auth, proxy and VPN logs for +/- 24 hours`),
+    ST("d_linux_rev","splunk","🐧","[Linux] Reverse Shell / SUID Privilege Escalation","high",["T1059.004","T1548.001","T1068"],
+      "Auditd or EDR shows a shell connecting out (bash -i, /dev/tcp, nc, mkfifo) or abuse of SUID/sudo binaries to gain root.",
+      ["hostname","username","command","parent_process","dest_ip","dest_port","suid_binary","root_obtained"],
+      { look:["Capture the exact command, user and parent process (web server, cron, SSH session)","Check the outbound connection to the destination and whether it is established","Verify whether root was obtained (uid changes, sudo logs)"],
+        dig:["Find initial access: exposed service, web shell, stolen SSH key","Check persistence: cron, systemd units, authorized_keys, new users, SUID files","Review bash history and logs for lateral movement or data access"],
+        fp:"Admin scripts using /dev/tcp for health checks; legitimate netcat diagnostics.",
+        esc:"Root obtained or the host is internet-facing.",
+        mit:["Isolate the host, kill the shell and preserve volatile data","Remove persistence and patch the entry point; rotate keys/credentials","Rebuild from a clean image if root compromise is confirmed"] },
+      `index=linux ("/dev/tcp/" OR "bash -i" OR "nc -e" OR "mkfifo") | table _time, host, user, _raw`),
+    ST("d_proxy","generic","🌐","[Proxy / Secure Web Gateway] Newly Registered or Malicious-Category Domain Access","medium",["T1071.001","T1583.001"],
+      "A user or host reached a newly registered, phishing, malware or uncategorized domain that the gateway allowed or only warned on.",
+      ["user","src_ip","hostname","url","category","action","domain_age_days","bytes_transferred"],
+      { look:["Check the category, action (allowed/blocked/warned) and domain age","Map to the user and endpoint; see what process/browser tab opened it","Look at bytes transferred and content type (download vs page view)"],
+        dig:["Check the domain in VirusTotal, URLScan, WHOIS and passive DNS","Review endpoint events around the time (downloads, new processes, extensions)","Search other users/hosts for the same domain"],
+        fp:"New legitimate SaaS or marketing domains and CDNs.",
+        esc:"A download executed or credentials were entered on the page.",
+        mit:["Block the domain/category and isolate the host if a payload ran","Reset credentials if a phishing page was used","Tighten policy: block newly registered/uncategorized domains"] },
+      `index=proxy (category="Newly Registered*" OR category="Malware*" OR category="Phishing*") action=allowed | stats count by user, url, category`),
+  );
+
+  // ── Microsoft 365 Defender: Potential SQL Injection involving one user ──
+  AW_TEMPLATES.push(
+    ST("d_xdr_sqli","defender","💉","[M365 Defender] Potential SQL Injection Involving One User","high",["T1190","T1078","T1213"],
+      "Defender XDR surfaced a possible SQL injection tied to a single user/principal. The underlying detection comes from Defender for SQL (Defender for Cloud): either an application is sending faulty SQL (a vulnerability that could be exploited) or injected statements were actually executed. Decide which one it is first. The exact title was not found in Microsoft's public alert reference, so verify against the alert's own evidence.",
+      ["sql_server","database","principal_login","client_ip","application_name","alert_type","statement_snippet","error_code","upstream_endpoint","data_accessed","waf_logs_checked"],
+      { look:["Open the alert and note the resource (SQL DB / SQL on VM / Managed Instance / Synapse), the principal, client IP, application name and the statement text","Classify it: a faulty/erroring statement (code defect = vulnerability) or a successful injected statement (active attack)","Identify what the 'one user' is: a real person, or the application's shared service account (very common)"],
+        dig:["Pull SQL audit logs (SQLSecurityAuditEvents) for the principal and IP around the alert; compare statements to the app's normal baseline and check whether they succeeded","Trace upstream: find the web request that produced the statement in WAF/App Gateway/web logs, and identify the vulnerable endpoint and parameter","Check post-exploitation: large or sensitive SELECTs, UNION/stacked queries, xp_cmdshell, OPENROWSET, sp_configure, new logins/roles, linked-server use, unusual outbound connections"],
+        fp:"DAST/pen-test scanners (Burp, ZAP, Nessus), QA or developer testing, ORM bugs that build malformed SQL, and legacy apps that routinely throw SQL errors.",
+        esc:"Injected statements succeeded, sensitive/regulated data was read, xp_cmdshell or privilege changes appear, or the same IP is probing several applications.",
+        mit:["Block the source IP at the WAF/firewall and enable or tune WAF SQL-injection rules for the affected endpoint","Fix the root cause: parameterized queries / stored procedures with input validation; give the app account least privilege and disable xp_cmdshell","Rotate the application's database credentials if data access is confirmed, review exposed data, and notify privacy/compliance if required"] },
+      `AzureDiagnostics | where Category == "SQLSecurityAuditEvents" | where statement_s has_any ("' OR ","UNION SELECT","xp_cmdshell","WAITFOR DELAY","1=1","--") | project TimeGenerated, server_principal_name_s, client_ip_s, application_name_s, succeeded_s, statement_s  // also: SecurityAlert | where AlertName has "SQL injection"`),
+  );
+
+  // ── Add the 5Ws fields to every template (before the verdict/analyst/notes block) ──
+  AW_TEMPLATES.forEach(t => {
+    if (t.fields.includes("w_who")) return;
+    const k = t.fields.findIndex(f => ["verdict","analyst","notes"].includes(f));
+    const at = k < 0 ? t.fields.length : k;
+    t.fields = [...t.fields.slice(0, at), "w_who","w_what","w_when","w_where","w_why","w_how", ...t.fields.slice(at)];
+  });
+
+
+
 
 
   const AW_FIELD_LABELS_RAW = {
@@ -8314,6 +8784,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
     exploited:"Exploitation Successful?",rce_confirmed:"RCE Confirmed?",
     process_spawned:"Process Spawned After Exploit",verdict:"Analyst Verdict",analyst:"Analyst Name",notes:"Investigation Notes",
   };
+  Object.assign(AW_FIELD_LABELS_RAW, { w_who:"5W · WHO — who is involved? (user, host, source IP, owner)", w_what:"5W · WHAT — what happened? (activity, technique, impact)", w_when:"5W · WHEN — first seen, last seen, duration (UTC)", w_where:"5W · WHERE — host, subnet, tenant/app, data location", w_why:"5W · WHY — suspected intent / root cause and basis for verdict", w_how:"5W · HOW — initial vector, technique, tooling" });
   const AW_FIELD_LABELS = new Proxy(AW_FIELD_LABELS_RAW, { get:(o,k)=> o[k] || String(k).replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase()) });
 
   const AW_PLAT_COLORS = {
@@ -8338,11 +8809,13 @@ Note: external OSINT may not return results for private IPs.</div>`;
   function renderAWTemplateList(plat) {
     const list = $("aw-template-list");
     if (!list) return;
-    const filtered = plat === "all" ? AW_TEMPLATES : AW_TEMPLATES.filter(t => t.platform === plat);
+    let filtered = plat === "all" ? AW_TEMPLATES : AW_TEMPLATES.filter(t => t.platform === plat);
+    const q = (($("aw-search") || {}).value || "").trim().toLowerCase();
+    if (q) filtered = filtered.filter(t => (t.name + " " + t.desc + " " + t.platform + " " + t.mitre.join(" ")).toLowerCase().includes(q));
     list.innerHTML = filtered.map(t => {
       const pc = AW_PLAT_COLORS[t.platform];
       const sev = AW_SEV[t.severity];
-      return `<div class="aw-tpl-item${awCurrentTemplate?.id === t.id ? " active" : ""}" data-id="${t.id}" role="button" tabindex="0">
+      return `<div class="aw-tpl-item${awCurrentTemplate?.id === t.id ? " active" : ""}" data-id="${t.id}" data-sev="${t.severity}" role="button" tabindex="0">
         <span class="aw-tpl-icon">${t.icon}</span>
         <div class="aw-tpl-meta">
           <div class="aw-tpl-name">${t.isNew ? "🆕 " : ""}${t.name}</div>
@@ -8381,6 +8854,8 @@ Note: external OSINT may not return results for private IPs.</div>`;
       ti.style.display = "block";
     }
 
+    renderAWSop(awCurrentTemplate);
+    if (ti) ti.dataset.sev = awCurrentTemplate.severity;
     const form = $("aw-form");
     if (form) {
       form.innerHTML = `
@@ -8388,7 +8863,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
           ${awCurrentTemplate.fields.map(f => `
             <div class="aw-field">
               <label class="aw-label">${AW_FIELD_LABELS[f] || f}</label>
-              ${f === "notes" ? `<textarea id="awf_${f}" class="aw-input aw-textarea" placeholder="${AW_FIELD_LABELS[f] || f}..." rows="3"></textarea>`
+              ${(f === "notes" || f.startsWith("w_")) ? `<textarea id="awf_${f}" class="aw-input aw-textarea" placeholder="${AW_FIELD_LABELS[f] || f}..." rows="3"></textarea>`
                 : `<input id="awf_${f}" class="aw-input" type="text" placeholder="${AW_FIELD_LABELS[f] || f}..." autocomplete="off" spellcheck="false">`}
             </div>`).join("")}
         </div>`;
@@ -8399,6 +8874,77 @@ Note: external OSINT may not return results for private IPs.</div>`;
     if (ti && ti.scrollIntoView) ti.scrollIntoView({ behavior: "smooth", block: "start" });
     const out = $("aw-output");
     if (out) out.style.display = "none";
+  }
+
+  // ── SOP guide + 5Ws reporting engine ──
+  function awSop(t) {
+    if (t.sop) return t.sop;
+    const ts = t.triage_steps || [];
+    return { look: ts.slice(0, 2), dig: ts.slice(2), fp: t.fp || "", esc: t.esc || "", mit: t.recommendations || [] };
+  }
+  function awChecks(grp, arr) {
+    return (arr || []).map((x, i) => {
+      const cb = document.querySelector(`#aw-sop input[data-k="${grp}-${i}"]`);
+      return `  [${cb && cb.checked ? "x" : " "}] ${i + 1}. ${x}`;
+    });
+  }
+  function awSopLines(t) {
+    const s = awSop(t);
+    return ["WHAT TO LOOK AT (initial validation)", ...awChecks("look", s.look), "", "WHAT TO DIG INTO (deep investigation)", ...awChecks("dig", s.dig),
+      ...(s.fp ? ["", "COMMON FALSE POSITIVES", "  " + s.fp] : []), ...(s.esc ? ["", "ESCALATE IF", "  " + s.esc] : [])];
+  }
+  function awMitLines(t) { return awChecks("mit", awSop(t).mit); }
+  function aw5Lines(data, t) {
+    const g = (...k) => k.map(x => data[x]).filter(Boolean).join(" / ");
+    const pick = (own, auto, ph) => (data[own] || auto || ph);
+    const how = (t.mitre || []).map(m => `${m} ${getMitreName(m)}`).join("; ");
+    return [
+      `  WHO   : ${pick("w_who", g("username","upn","target_upn","actor_upn","principal","account","user","recipient","sender","src_ip"), "[not provided]")}`,
+      `  WHAT  : ${pick("w_what", t.name, "[not provided]")}`,
+      `  WHEN  : ${pick("w_when", g("alert_time","first_seen","trigger_time"), "[not provided]")}`,
+      `  WHERE : ${pick("w_where", g("hostname","target_host","src_host","device_name","esxi_host","cloud_account","storage_account","key_vault","cluster","asset","dest_ip","domain"), "[not provided]")}`,
+      `  WHY   : ${pick("w_why", "", "[analyst: state suspected intent / root cause and the basis for the verdict]")}`,
+      `  HOW   : ${pick("w_how", how, "[not provided]")}`,
+    ];
+  }
+  // ── SOC visual helpers: severity meter + ATT&CK kill-chain strip ──
+  function awSevMeter(t) {
+    const lv = { low:1, medium:2, high:3, critical:4 }[t.severity] || 1;
+    return `<span class="sev-meter" data-sev="${t.severity}" title="Severity: ${t.severity}">${[1,2,3,4].map(i => `<i class="${i <= lv ? "on" : ""}"></i>`).join("")}<b>${String(t.severity).toUpperCase()}</b></span>`;
+  }
+  const AW_TACTICS = ["Initial Access","Execution","Persistence","Priv Esc","Defense Evasion","Credential Access","Discovery","Lateral Movement","Collection","C2","Exfiltration","Impact"];
+  const AW_TACTIC_OF = {
+    "Initial Access":["T1566","T1190","T1133","T1078","T1195","T1189","T1598"],
+    "Execution":["T1059","T1204","T1047","T1053","T1569","T1610","T1203"],
+    "Persistence":["T1547","T1543","T1546","T1505","T1098","T1136","T1574"],
+    "Priv Esc":["T1068","T1548","T1134","T1484","T1611"],
+    "Defense Evasion":["T1027","T1562","T1070","T1036","T1218","T1055","T1140","T1564","T1620","T1207","T1197"],
+    "Credential Access":["T1003","T1110","T1558","T1555","T1539","T1528","T1056","T1557","T1552","T1621","T1111","T1556"],
+    "Discovery":["T1087","T1018","T1082","T1083","T1057","T1016","T1069","T1482","T1007","T1613","T1033"],
+    "Lateral Movement":["T1021","T1550","T1570","T1210"],
+    "Collection":["T1005","T1074","T1213","T1530","T1114","T1534"],
+    "C2":["T1071","T1095","T1105","T1572","T1568","T1090","T1573","T1219","T1571","T1008"],
+    "Exfiltration":["T1041","T1048","T1567","T1537","T1020","T1052"],
+    "Impact":["T1486","T1490","T1485","T1496","T1529","T1657"],
+  };
+  function awKillChain(t) {
+    const hit = new Set();
+    (t.mitre || []).forEach(m => { const p = m.split(".")[0]; Object.entries(AW_TACTIC_OF).forEach(([tac, ids]) => { if (ids.includes(p)) hit.add(tac); }); });
+    if (!hit.size) return "";
+    return `<div class="killchain" title="Primary ATT&CK tactic for each mapped technique (simplified view)">${AW_TACTICS.map(x => `<span class="kc${hit.has(x) ? " on" : ""}">${x}</span>`).join("")}</div>`;
+  }
+
+  function renderAWSop(t) {
+    const ti = $("aw-template-info"); if (!ti || !t) return;
+    let box = $("aw-sop");
+    if (!box) { box = document.createElement("div"); box.id = "aw-sop"; box.className = "aw-sop"; ti.insertAdjacentElement("afterend", box); }
+    const s = awSop(t);
+    const grp = (title, cls, arr, key) => arr && arr.length ? `<div class="aw-sop-group ${cls}"><div class="aw-sop-h">${title}</div>${arr.map((x, i) => `<label class="aw-sop-i"><input type="checkbox" data-k="${key}-${i}"><span>${esc(x)}</span></label>`).join("")}</div>` : "";
+    box.innerHTML = `<div class="aw-sop-title"><span>📘 SOP — follow in order and tick each step (ticks appear in the report)</span>${awSevMeter(t)}</div>${awKillChain(t)}`
+      + grp("1 · What to look at", "look", s.look, "look") + grp("2 · What to dig into", "dig", s.dig, "dig") + grp("3 · How to mitigate", "mit", s.mit, "mit")
+      + (s.fp ? `<div class="aw-sop-note"><b>Common false positives:</b> ${esc(s.fp)}</div>` : "")
+      + (s.esc ? `<div class="aw-sop-note esc"><b>🚨 Escalate if:</b> ${esc(s.esc)}</div>` : "")
+      + `<div class="aw-sop-note"><b>5Ws:</b> fill WHO / WHAT / WHEN / WHERE / WHY / HOW in the form below — they lead the report.</div>`;
   }
 
   function getAWFormData() {
@@ -8442,9 +8988,14 @@ Note: external OSINT may not return results for private IPs.</div>`;
         t.desc,
         "",
         "───────────────────────────────────────────────────────────",
+        "5Ws SUMMARY (for reporting)",
+        "───────────────────────────────────────────────────────────",
+        ...aw5Lines(data, t),
+        "",
+        "───────────────────────────────────────────────────────────",
         "KEY INDICATORS / IOCs",
         "───────────────────────────────────────────────────────────",
-        ...t.fields.filter(f => !["verdict","analyst","notes"].includes(f)).map(f => {
+        ...t.fields.filter(f => !["verdict","analyst","notes"].includes(f) && !f.startsWith("w_")).map(f => {
           const val = data[f];
           if (!val) return null;
           return `  ${(AW_FIELD_LABELS[f] || f).padEnd(35)} : ${val}`;
@@ -8456,14 +9007,14 @@ Note: external OSINT may not return results for private IPs.</div>`;
         ...t.mitre.map(m => `  ${m.padEnd(14)} ${getMitreName(m)}`),
         "",
         "───────────────────────────────────────────────────────────",
-        "TRIAGE STEPS PERFORMED",
+        "SOP CHECKLIST — INVESTIGATION  ([x] = completed by analyst)",
         "───────────────────────────────────────────────────────────",
-        ...t.triage_steps.map((s, i) => `  ${i + 1}. ${s}`),
+        ...awSopLines(t),
         "",
         "───────────────────────────────────────────────────────────",
-        "RECOMMENDATIONS",
+        "HOW TO MITIGATE / RECOMMENDATIONS  ([x] = done)",
         "───────────────────────────────────────────────────────────",
-        ...t.recommendations.map((r, i) => `  ${i + 1}. ${r}`),
+        ...awMitLines(t),
         ...(t.hunt ? ["", "───────────────────────────────────────────────────────────", "HUNTING / INVESTIGATION QUERY", "───────────────────────────────────────────────────────────", "  " + t.hunt] : []),
         "",
         "───────────────────────────────────────────────────────────",
@@ -8486,7 +9037,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
         `Platform : ${pc.label} | Analyst: ${analyst}`,
         `Host     : ${host} | User: ${user}`,
         `Verdict  : ${getAWField(data, "verdict", "PENDING")}`,``,
-        `SUMMARY`,`${t.desc}`,``,`KEY IOCs`,
+        `5Ws`,...aw5Lines(data, t),``,`SUMMARY`,`${t.desc}`,``,`KEY IOCs`,
         ...t.fields.filter(f => ["src_ip","dest_ip","dest_url","file_hash_sha256","cmdline","process","sender","malicious_url","cve"].includes(f)).map(f => {
           const val = data[f]; return val ? `- ${AW_FIELD_LABELS[f]}: ${val}` : null;
         }).filter(Boolean),``,
@@ -15450,5 +16001,32 @@ tags:
     panel.insertAdjacentHTML("beforeend", html);
   })();
 
+
+
+  (() => { const s = document.getElementById("aw-search"); if (s) s.addEventListener("input", () => renderAWTemplateList(awCurrentPlat)); })();
+
+
+  // ── SOC status strip (live UTC clock, active tab) ──
+  (() => {
+    const main = document.querySelector(".main"); if (!main || document.getElementById("soc-bar")) return;
+    const bar = document.createElement("div"); bar.id = "soc-bar"; bar.className = "soc-bar";
+    bar.innerHTML = `<span class="soc-live"><i class="soc-dot"></i>HAWKEYE · SOC CONSOLE</span><span class="soc-item">UTC <b id="soc-utc">--:--:--</b></span><span class="soc-item" id="soc-date"></span><span class="soc-chip ok">● LOCAL PROCESSING</span><span class="soc-chip" id="soc-tab">SINGLE IOC</span><span class="soc-hint">Ctrl+K search · Ctrl+E extract · Ctrl+D defang</span>`;
+    main.insertBefore(bar, main.firstChild);
+    const tick = () => { const n = new Date(), p = v => String(v).padStart(2, "0"); document.getElementById("soc-utc").textContent = `${p(n.getUTCHours())}:${p(n.getUTCMinutes())}:${p(n.getUTCSeconds())}`; document.getElementById("soc-date").textContent = n.toISOString().slice(0, 10); };
+    tick(); setInterval(tick, 1000);
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => { document.getElementById("soc-tab").textContent = b.textContent.replace(/^[^A-Za-z]+/, "").trim().toUpperCase(); }));
+  })();
+
+
+
+  // ── Theme toggle (dark SOC / light) — remembers your choice ──
+  (() => {
+    const btn = document.getElementById("toggle-dark"); if (!btn) return;
+    try { if (localStorage.getItem("hawkeye-theme") === "light") document.body.classList.add("light"); } catch (e) {}
+    btn.addEventListener("click", () => {
+      const light = document.body.classList.toggle("light");
+      try { localStorage.setItem("hawkeye-theme", light ? "light" : "dark"); } catch (e) {}
+    });
+  })();
 
 })
