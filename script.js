@@ -7815,6 +7815,11 @@ Note: external OSINT may not return results for private IPs.</div>`;
       "T1056":    "Input Capture",
       "T1204":    "User Execution",
       "T1497":    "Virtualization/Sandbox Evasion",
+      "T1608": "Stage Capabilities",
+      "T1651": "Cloud Administration Command",
+      "T1546": "Event Triggered Execution",
+      "T1555": "Credentials from Password Stores",
+      "T1558": "Steal or Forge Kerberos Tickets",
       "T1213": "Data from Information Repositories",
       "T1620": "Reflective Code Loading",
       "T1204.001": "Malicious Link",
@@ -8726,6 +8731,126 @@ Note: external OSINT may not return results for private IPs.</div>`;
       `AzureDiagnostics | where Category == "SQLSecurityAuditEvents" | where statement_s has_any ("' OR ","UNION SELECT","xp_cmdshell","WAITFOR DELAY","1=1","--") | project TimeGenerated, server_principal_name_s, client_ip_s, application_name_s, succeeded_s, statement_s  // also: SecurityAlert | where AlertName has "SQL injection"`),
   );
 
+  // ── Batch 4: exact Defender portal alert titles (each with a full SOP) ──
+  AW_TEMPLATES.push(
+    ST("d4_storage_cap","defender","🗃","[Defender for Storage] Malware Scanning stopped: monthly gigabytes scan cap reached","medium",["T1608","T1562"],
+      "Not a malware detection: the storage account hit its monthly malware-scanning cap, so scanning is paused until the month ends and new uploads are NOT scanned. The risk is the coverage gap, plus whether the upload spike itself is abnormal.",
+      ["subscription","storage_account","monthly_cap_gb","date_cap_reached","upload_volume_trend","untrusted_upload_paths","downstream_consumers","unscanned_blobs_since_cap"],
+      { look:["Confirm the storage account, the configured cap and the date scanning stopped — everything uploaded after that is unscanned","Decide if the volume is expected (data lake, backups, media pipeline) or an unexplained spike","Identify which containers accept uploads from untrusted users, partners or internet-facing apps"],
+        dig:["Review upload volume by caller IP/identity during the month (PutBlob/PutBlock) for abuse or a new heavy uploader","Check other Defender for Storage alerts in the gap (anonymous access, Tor, unusual upload, hash reputation) for the same account","List blobs uploaded since the cap and check the 'Malware scanning scan result' index tag — missing tag means never scanned; find apps that treat uploads as safe"],
+        fp:"Legitimately high-volume accounts (data lakes, backup targets, media processing) with a cap set too low.",
+        esc:"Untrusted/public upload paths are unscanned, upload volume spiked without explanation, or other storage alerts fired in the same window.",
+        mit:["Raise or remove the cap for risky accounts (per-account cap or IaC parameter) and size caps by account risk","Run on-demand malware scans on blobs uploaded since the cap and block consumption of untagged blobs","Route the 75% warning alert to the team so the cap is reviewed before it is hit"] },
+      `StorageBlobLogs | where OperationName in ("PutBlob","PutBlock","PutBlockList") | summarize Uploads=count(), Bytes=sum(RequestBodySize) by CallerIpAddress, AccountName, bin(TimeGenerated,1d) | order by Bytes desc`),
+    ST("d4_sql_rows","defender","🧮","[Defender for SQL] An abnormally large number of rows were extracted from your SQL server (Preview)","high",["T1213","T1041"],
+      "Anomaly detection: a login pulled far more rows than its baseline, which may indicate data theft after credential compromise or SQL injection, or a new legitimate job.",
+      ["sql_server","database","principal_login","client_ip","application_name","rows_extracted","tables_queried","normal_baseline","time_window","data_sensitivity"],
+      { look:["Note the login, client IP, application, database, rows extracted and time window","Compare against the login's baseline and decide if it is a person or a service/ETL account","Check which tables were read and whether they hold PII, financial or regulated data"],
+        dig:["Pull SQL audit logs for the exact queries (SELECT *, BULK/bcp, OPENROWSET, exports, backups) and result sizes","Look for precursors: failed logins/brute force, SQL injection alerts, firewall rule changes, new logins or privilege grants","Check the client host's egress (large outbound transfer, cloud upload) and compare with scheduled BI/ETL/migration jobs"],
+        fp:"New reporting, BI refresh, data-science extracts, migrations, month-end jobs.",
+        esc:"Sensitive tables, unfamiliar login/IP, off-hours activity, or other SQL alerts (brute force, injection) on the same server.",
+        mit:["Disable or rotate the login/credentials; restrict the SQL firewall to known IPs","Apply least privilege, row-level security and dynamic data masking on sensitive tables","If data left the organization, assess exposure and notify privacy/compliance"] },
+      `AzureDiagnostics | where Category == "SQLSecurityAuditEvents" | summarize Rows=sum(toint(response_rows_d)) by server_principal_name_s, client_ip_s, bin(TimeGenerated,1h) | order by Rows desc  // verify field names in your workspace`),
+    ST("d4_tecabans","defender","🦠","[MDE] 'Tecabans' malware was prevented","medium",["T1204.002","T1105"],
+      "Defender prevented a file detected as the Tecabans trojan family (for example Trojan:Win32/Tecabans.*; a '!cl' style suffix typically means a cloud-based detection). Prevented usually means it was blocked or quarantined, but you must confirm it never ran and look for a second stage.",
+      ["hostname","username","threat_name","file_path","file_hash_sha256","action_taken","delivery_vector","execution_observed","similar_detections"],
+      { look:["Confirm the action is Prevented/Quarantined/Blocked and that the file did not execute (no process events from it)","Record the exact detection name, file path, hash, user and device","Identify where it came from: browser download, email, game mod/cracked software, USB, network share"],
+        dig:["Check the process tree and timeline for related files, child processes, new persistence or Defender exclusions that were not caught","Search the tenant for the same hash/detection and for the same download URL or sender","If it came from a game/mod/cracked-software download, treat as possible infostealer exposure and review browser/credential activity"],
+        fp:"Generic cloud/ML detections can flag benign custom tools or installers — verify signer, reputation and sandbox results before dismissing.",
+        esc:"The file executed, persistence or exclusions were created, multiple devices are affected, or credential-theft alerts accompany it.",
+        mit:["Keep it quarantined, run a full (or offline) scan and block the hash/URL","If it executed: isolate the device, reset credentials and revoke sessions for that user","Submit the sample to Microsoft if you believe it is a false positive or missed variant"] },
+      `DeviceEvents | where ActionType == "AntivirusDetection" | extend t=parse_json(AdditionalFields) | where tostring(t.ThreatName) has "Tecabans" | project Timestamp, DeviceName, FileName, FolderPath, SHA256`),
+    ST("d4_run_command","defender","⌨","[Defender for Servers] Run Command with a suspicious script was detected on your virtual machine (Preview)","high",["T1059","T1651"],
+      "An Azure VM Run Command executed a script with suspicious content. Run Command is a control-plane action: whoever can invoke it can run code on many VMs without logging in to them.",
+      ["subscription","resource_group","vm_name","invoked_by","caller_ip","script_snippet","change_ticket","vm_child_processes","other_vms_targeted"],
+      { look:["Identify who invoked Run Command (identity, source IP, time) and on which VM","Read the script: downloads, Base64/encoded blocks, user creation, credential access, security-tool changes","Check for a change ticket or known automation (patching, IaC, support)"],
+        dig:["Review the Azure Activity Log for runCommand/action by that caller across all VMs and subscriptions","Check the caller's recent sign-ins, role assignments (VM Contributor/Contributor) and whether the account is risky","On the VM: process tree from the guest agent, network connections, new users/persistence/files; check if managed-identity tokens could have been used"],
+        fp:"IaC pipelines, patch/update tooling, support engineers and Custom Script Extension style automation.",
+        esc:"Caller is unknown or compromised, the script downloads or runs a payload, or several VMs were targeted.",
+        mit:["Revoke the caller's sessions/RBAC and isolate the VM (NSG) if malicious","Rotate secrets and managed-identity access that the VM could reach","Restrict Run Command with RBAC/Azure Policy and require PIM for VM-level roles"] },
+      `AzureActivity | where OperationNameValue =~ "MICROSOFT.COMPUTE/VIRTUALMACHINES/RUNCOMMAND/ACTION" | project TimeGenerated, Caller, CallerIpAddress, ResourceGroup, Resource, ActivityStatusValue`),
+    ST("d4_browser_theft","defender","🔐","[MDE] Possible theft of passwords and other sensitive web browser information","high",["T1555.003","T1539","T1005"],
+      "A process that is not the browser accessed browser credential, cookie or Local State files — the typical behavior of infostealers and some RATs.",
+      ["hostname","username","process","process_path","file_hash_sha256","browser_files_accessed","parent_process","network_after","accounts_at_risk"],
+      { look:["Identify the process, its path, signer and parent; note which browser stores were touched (Login Data, Cookies, Web Data, Local State)","Confirm the process is not a legitimate backup/password-manager/sync tool","Check for outbound connections or archive creation right after the access"],
+        dig:["Trace how it arrived (ClickFix, malvertising, cracked software, email) and whether it persisted","List what is exposed: saved passwords, session cookies/tokens, wallets, SSO and cloud-console sessions","Check for follow-on sign-ins to those accounts from new IPs (token replay) and other devices with the same process or hash"],
+        fp:"Backup, migration and password-manager tools, and endpoint-security scanners reading browser profiles.",
+        esc:"Unknown or unsigned process, data sent out, or privileged/cloud-admin sessions were stored in that browser.",
+        mit:["Isolate the device; remove the malware and persistence","Reset passwords AND revoke sessions/tokens for every account used in that browser","Block the hash and delivery source; add monitoring for non-browser access to browser stores"] },
+      `DeviceFileEvents | where FolderPath has_any (@"\\Chrome\\User Data", @"\\Edge\\User Data", @"\\Firefox\\Profiles") and FileName in~ ("Login Data","Cookies","Web Data","logins.json","key4.db") and InitiatingProcessFileName !in~ ("chrome.exe","msedge.exe","firefox.exe")`),
+    ST("d4_entra_enable","defender","🔓","[XDR] Suspicious Entra account enablement after disruption involving one user","high",["T1078.004","T1098"],
+      "An account that automatic attack disruption had disabled was enabled again. If the attacker or a careless re-enable undoes the disruption before cleanup, the intruder regains access. (The portal text for this exact title was not found in public docs; this SOP is derived from the title and attack-disruption behavior — confirm in the alert details.)",
+      ["upn","disabled_by_disruption_time","enabled_by","enabled_time","enabler_ip","time_since_disruption","original_incident_id","remediation_completed","signins_after_enable"],
+      { look:["Confirm the account was disabled by attack disruption and note who/what enabled it, when, and from where","Check whether the person is authorized (help desk/IAM) and whether a ticket and incident-owner approval exist","Verify the original incident was fully remediated before re-enable (sessions revoked, password reset, MFA reviewed)"],
+        dig:["Review Entra audit logs for the enable and related changes (password reset, MFA changes, role changes) by the same initiator","Check sign-ins after the re-enable for the original attacker IP/ASN, new devices or token replay","Re-check the original compromise: rogue MFA methods, inbox rules, OAuth consents, registered devices; and whether the enabler's own account is compromised"],
+        fp:"Help desk legitimately re-enabled a verified user after the incident was closed out.",
+        esc:"The enabler is unknown/unauthorized, sign-ins from attacker infrastructure follow, or remediation was incomplete.",
+        mit:["Disable the account again, revoke sessions and reset password/MFA after verified identity checks","Remove any persistence from the original incident before the user returns","Require incident-owner sign-off to re-enable disrupted accounts and monitor the enabler account"] },
+      `AuditLogs | where OperationName == "Enable account" | project TimeGenerated, InitiatedBy, TargetResources, Result`),
+    ST("d4_devicecode_disruption","defender","🛑","[XDR] User session compromised by device code phishing (attack disruption)","critical",["T1528","T1566.002","T1550.001"],
+      "Defender XDR detected a device-code phishing compromise and automatically took containment actions (for example revoke sessions or disable the user). Disruption buys time; it does not evict the attacker — the SOC must finish the investigation and cleanup.",
+      ["upn","disruption_actions_taken","device_code_signin_time","src_ip","app_display_name","tokens_issued","post_signin_activity","lure_channel","other_targets"],
+      { look:["Read which disruption actions fired (user disabled, sessions revoked, device contained) and when","Confirm the sign-in used the device code flow and whether the user started it; ask how they were lured (email, call, QR, Teams)","Note the IP/ASN and app that received the tokens"],
+        dig:["Reconstruct activity between token issuance and disruption: mailbox/Graph access, file downloads, new MFA methods, device registrations, OAuth consents, inbox rules","Find other users who got the same lure or have device-code sign-ins from the same infrastructure (codes are short-lived and often generated at click time)","Check for token reuse after disruption and for persistence that survives a password reset"],
+        fp:"Genuine device-code use on TVs, Teams Rooms or CLI tools that the user started on their own device.",
+        esc:"Privileged account, data was downloaded or forwarded, persistence was created, or several users are affected.",
+        mit:["Do not just re-enable: revoke refresh tokens, reset password, remove rogue MFA/devices/consents/rules, then re-enable after verified identity checks","Block the device-code flow with Conditional Access except where required; require compliant devices","Purge the lure, block infrastructure, and brief users on never entering codes they did not request"] },
+      `SigninLogs | where AuthenticationProtocol =~ "deviceCode" | project TimeGenerated, UserPrincipalName, IPAddress, AppDisplayName, Location, ResultType`),
+    ST("d4_cred_incident","defender","🧷","[XDR] Credential access incident involving one user","high",["T1003","T1555","T1558"],
+      "Defender XDR grouped alerts showing credential theft activity tied to one user (LSASS dumping, browser theft, Kerberoasting, token or ticket abuse).",
+      ["incident_id","upn","devices","alert_titles","credential_type_exposed","user_privilege_level","first_alert_time","credential_use_observed"],
+      { look:["Open the incident and list its alerts; identify the credential-access technique(s) and the earliest alert","Establish the user's privilege level and which devices/sessions are involved","Determine what type of credential is exposed: password, hash, Kerberos ticket, token/cookie"],
+        dig:["Check whether the stolen credentials were used: sign-ins from new hosts/IPs, lateral logons, new tokens or tickets","Find the initial access and any parallel alerts (discovery, persistence, lateral movement)","Hunt the same technique or tool across other users and devices"],
+        fp:"IT admin tooling, backup/password-manager software, authorized pentest.",
+        esc:"Privileged user, any evidence the credentials were used elsewhere, or multiple devices affected.",
+        mit:["Reset exposed credentials and revoke sessions, tickets and tokens; isolate affected devices","Remove the root cause (malware, access path) and block IOCs","Harden: Credential Guard, LSASS protection, phishing-resistant MFA, tiered admin accounts"] },
+      `AlertInfo | where Title has "credential" | join kind=inner AlertEvidence on AlertId | where EntityType == "User" | summarize Alerts=dcount(AlertId), Titles=make_set(Title) by AccountUpn`),
+    ST("d4_asep","defender","🧲","[MDE] Anomaly detected in ASEP registry","high",["T1547.001","T1112","T1546"],
+      "A registry autostart key (Run/RunOnce, Winlogon, IFEO, AppInit_DLLs, services) was set to something unusual, a classic persistence method.",
+      ["hostname","username","registry_key","value_name","value_data","writing_process","parent_process","payload_path","payload_hash"],
+      { look:["Identify the key and the value written (path or command) and the process that wrote it","Check whether the value points to a user-writable location (AppData, Temp, ProgramData) or runs powershell/mshta/rundll32 with a URL","Compare with known installers or admin changes at that time"],
+        dig:["Inspect the referenced file: signer, hash, creation time, reputation and sandbox result","Review the process tree for how the write occurred and what else ran (scheduled tasks, services, WMI)","Check whether the payload already executed or connected out, and hunt the same key/value across the fleet"],
+        fp:"Legitimate installers and updaters (browsers, VPN, collaboration clients) adding Run keys; admin scripts.",
+        esc:"Unsigned payload in a user-writable path, encoded or URL-fetching command, or other malware alerts on the host.",
+        mit:["Delete the registry value and the payload; kill the process","Block the hash; isolate the host and run a full scan if the payload executed","Monitor autostart locations and restrict write access where possible"] },
+      `DeviceRegistryEvents | where ActionType == "RegistryValueSet" and RegistryKey has_any (@"\\CurrentVersion\\Run", @"\\CurrentVersion\\RunOnce", @"\\Winlogon", "Image File Execution Options") | project Timestamp, DeviceName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessFileName, InitiatingProcessCommandLine`),
+    ST("d4_python","defender","🐍","[MDE] Suspicious Python command-line execution","medium",["T1059.006","T1105","T1027"],
+      "Python was launched with an inline or encoded command, or from an odd location/parent, typical of loaders, reverse shells and downloaders. Common on developer machines, so context matters.",
+      ["hostname","username","python_cmdline","python_path","parent_process","script_path","decoded_payload","network_after","is_dev_host"],
+      { look:["Read the full command line: -c inline code, exec/base64, urllib/requests downloads, socket/subprocess/pty.spawn","Check the interpreter path (a portable python.exe in AppData/Temp/Downloads is a red flag) and the parent process (Office, browser, RMM, cmd)","Is this a developer or data-science host?"],
+        dig:["Decode inline payloads (Script Analyzer or CyberChef) and extract URLs/IPs; hash and review the script file","Check network connections, files written and persistence after the run; check recent pip installs for typosquats","Search other hosts for the same command line, script hash or runtime path"],
+        fp:"Developers, data-science workloads, build pipelines and IT automation — very common.",
+        esc:"Encoded payload, reverse shell, portable Python in a user-writable folder, unusual parent, or outbound to a rare IP.",
+        mit:["Kill the process; remove the script, portable runtime and any persistence","Block C2 indicators; isolate the host if a payload executed","Restrict Python on non-developer devices with WDAC/AppLocker"] },
+      `DeviceProcessEvents | where FileName in~ ("python.exe","python3.exe","pythonw.exe") and ProcessCommandLine has_any ("-c ","base64","exec(","socket","subprocess","urllib","pty.spawn")`),
+    ST("d4_multistage_cred_disc","defender","🧵","[XDR] Multi-stage incident involving Credential access & Discovery on one endpoint","high",["T1003","T1087","T1082","T1083"],
+      "Credential theft followed by environment discovery on the same endpoint — the usual pattern of an attacker with hands on keyboard preparing to move laterally.",
+      ["incident_id","hostname","username","alert_titles","credential_access_technique","discovery_commands","first_alert_time","lateral_indicators"],
+      { look:["Open the incident graph and read the story from the first alert to the last","Confirm both stages: the credential access method and the discovery commands (whoami, net, nltest, systeminfo, ipconfig, AD queries)","Find the root process and the user context on the endpoint"],
+        dig:["Find the initial access (download, email, RMM, vulnerable service) and what tooling was dropped","List accounts logged on to the endpoint (the exposure) and check for lateral logons from it","Search other endpoints for the same tools, hashes, commands and accounts"],
+        fp:"IT admin troubleshooting, inventory/vulnerability scanners, authorized pentest.",
+        esc:"Privileged credentials on the host, any lateral movement, or known tooling (Mimikatz, BloodHound).",
+        mit:["Isolate the endpoint; reset exposed credentials and revoke sessions","Remove persistence and tooling; block IOCs and hunt fleet-wide","Document the timeline and root cause for the incident record"] },
+      `DeviceProcessEvents | where ProcessCommandLine has_any ("whoami /all","nltest","net group","net user /domain","systeminfo","ipconfig /all","dsquery","adfind") | summarize Cmds=dcount(ProcessCommandLine) by DeviceName, AccountName, bin(Timestamp,30m) | where Cmds > 4`),
+  );
+  // exact portal titles (searchable + shown in the SOP and report); first 3 map to existing SOPs
+  Object.entries({
+    d_mdo_zap:"Email messages removed after delivery involving one user",
+    d_xdr_sqli:"Potential SQL Injection involving one user",
+    d_mdi_dcsync:"Suspected DCSync attack (replication of directory services)",
+    d4_storage_cap:"Malware Scanning stopped: monthly gigabytes scan cap reached",
+    d4_sql_rows:"An abnormally large number of rows were extracted from your SQL server. - Preview",
+    d4_tecabans:"'Tecabans' malware was prevented",
+    d4_run_command:"Run Command with a suspicious script was detected on your virtual machine (Preview)",
+    d4_browser_theft:"Possible theft of passwords and other sensitive web browser information",
+    d4_entra_enable:"Suspicious Entra account enablement after disruption involving one user",
+    d4_devicecode_disruption:"User session compromised by device code phishing (attack disruption)",
+    d4_cred_incident:"Credential access incident involving one user",
+    d4_asep:"Anomaly detected in ASEP registry",
+    d4_python:"Suspicious Python command-line execution",
+    d4_multistage_cred_disc:"Multi-stage incident involving Credential access & Discovery on one endpoint",
+  }).forEach(([id, a]) => { const t = AW_TEMPLATES.find(x => x.id === id); if (t) t.aka = a; });
+
   // ── Add the 5Ws fields to every template (before the verdict/analyst/notes block) ──
   AW_TEMPLATES.forEach(t => {
     if (t.fields.includes("w_who")) return;
@@ -8811,7 +8936,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
     if (!list) return;
     let filtered = plat === "all" ? AW_TEMPLATES : AW_TEMPLATES.filter(t => t.platform === plat);
     const q = (($("aw-search") || {}).value || "").trim().toLowerCase();
-    if (q) filtered = filtered.filter(t => (t.name + " " + t.desc + " " + t.platform + " " + t.mitre.join(" ")).toLowerCase().includes(q));
+    if (q) filtered = filtered.filter(t => (t.name + " " + t.desc + " " + t.platform + " " + t.mitre.join(" ") + " " + (t.aka || "")).toLowerCase().includes(q));
     list.innerHTML = filtered.map(t => {
       const pc = AW_PLAT_COLORS[t.platform];
       const sev = AW_SEV[t.severity];
@@ -8860,10 +8985,10 @@ Note: external OSINT may not return results for private IPs.</div>`;
     if (form) {
       form.innerHTML = `
         <div class="aw-form-grid">
-          ${awCurrentTemplate.fields.map(f => `
+          ${awCurrentTemplate.fields.map(f => f.startsWith("__h_") ? `<div class="aw-form-sec">${AW_FIELD_LABELS[f]}</div>` : `
             <div class="aw-field">
               <label class="aw-label">${AW_FIELD_LABELS[f] || f}</label>
-              ${(f === "notes" || f.startsWith("w_")) ? `<textarea id="awf_${f}" class="aw-input aw-textarea" placeholder="${AW_FIELD_LABELS[f] || f}..." rows="3"></textarea>`
+              ${(f === "notes" || f.startsWith("w_") || f.startsWith("x_")) ? `<textarea id="awf_${f}" class="aw-input aw-textarea" placeholder="${AW_FIELD_LABELS[f] || f}..." rows="3"></textarea>`
                 : `<input id="awf_${f}" class="aw-input" type="text" placeholder="${AW_FIELD_LABELS[f] || f}..." autocomplete="off" spellcheck="false">`}
             </div>`).join("")}
         </div>`;
@@ -8871,6 +8996,8 @@ Note: external OSINT may not return results for private IPs.</div>`;
 
     const bar = $("aw-action-bar");
     if (bar) bar.style.display = "flex";
+    awApplyView();
+    awPrefill();
     if (ti && ti.scrollIntoView) ti.scrollIntoView({ behavior: "smooth", block: "start" });
     const out = $("aw-output");
     if (out) out.style.display = "none";
@@ -8900,7 +9027,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
     const how = (t.mitre || []).map(m => `${m} ${getMitreName(m)}`).join("; ");
     return [
       `  WHO   : ${pick("w_who", g("username","upn","target_upn","actor_upn","principal","account","user","recipient","sender","src_ip"), "[not provided]")}`,
-      `  WHAT  : ${pick("w_what", t.name, "[not provided]")}`,
+      `  WHAT  : ${pick("w_what", t.aka || t.name, "[not provided]")}`,
       `  WHEN  : ${pick("w_when", g("alert_time","first_seen","trigger_time"), "[not provided]")}`,
       `  WHERE : ${pick("w_where", g("hostname","target_host","src_host","device_name","esxi_host","cloud_account","storage_account","key_vault","cluster","asset","dest_ip","domain"), "[not provided]")}`,
       `  WHY   : ${pick("w_why", "", "[analyst: state suspected intent / root cause and the basis for the verdict]")}`,
@@ -8934,17 +9061,774 @@ Note: external OSINT may not return results for private IPs.</div>`;
     return `<div class="killchain" title="Primary ATT&CK tactic for each mapped technique (simplified view)">${AW_TACTICS.map(x => `<span class="kc${hit.has(x) ? " on" : ""}">${x}</span>`).join("")}</div>`;
   }
 
+  // ═══ ALERT REFERENCE ENGINE: verdict guide, red flags, OSINT validation, quick lookup ═══
+  let awView = "ref";
+  const AW_LADDER = "1) Did the detected behavior really happen? No → FP.  2) It happened — can the owner, ticket or baseline explain it AND do actor, asset, time and details all match? Yes → TP-Benign (keep the evidence, tune later).  3) Otherwise → TP.  Can't decide? Treat it as suspicious and escalate — never close as FP or TP-Benign without evidence.";
+  const AW_CAT_NAME = { ident:"identity / sign-in", mail:"email / phishing", malware:"malware / file", exec:"script / execution", persist:"persistence / defense tampering", cred:"credential access / AD", ransom:"ransomware", c2:"C2 / network", brute:"brute force", web:"web / exploit / edge", cloud:"cloud / IAM", data:"data movement / insider", incident:"correlated incident" };
+  const AW_REF_CAT = {
+    ident:{ rf:["Sign-in from a new country/ASN, hosting, VPN, Tor or residential proxy","Legacy auth, unfamiliar user agent or new device","MFA method/device added, or MFA prompts the user did not start","Inbox rules, forwarding, OAuth consents or bulk downloads after the sign-in","Same IP/ASN hitting several accounts"], os:["IP/ASN: AbuseIPDB, GreyNoise, Spur, Shodan — VPN, hosting, Tor or residential proxy?","User agent / device: has this user used it before?","Account exposure: HIBP, IntelX (breach and stealer logs)","Confirm with the user through an out-of-band channel"], vd:{ fp:"Detection misfire: the sign-in came from the user's normal device and location and the data does not support the alert.", tpb:"User confirms it (VPN, travel, new phone) and nothing abnormal follows.", tp:"User denies it, or the session shows attacker traits (new MFA/rules/consents, unusual IP, token replay)." } },
+    mail:{ rf:["Lookalike or spoofed sender; SPF/DKIM/DMARC fail; Reply-To mismatch","Urgency, payment or credential lure; QR code or HTML/ISO attachment","URL on a newly registered domain or redirecting to a login page","User clicked, opened or entered credentials","Same campaign sent to several recipients"], os:["URL/domain: URLScan, VirusTotal, WHOIS (domain age)","Sender: EmailRep, VirusTotal; sending IP in AbuseIPDB","Attachment hash: VirusTotal, Hybrid Analysis, MalwareBazaar","Headers: check hops and origin IP"], vd:{ fp:"Legitimate known sender/newsletter; URL and file are clean and authentication passes.", tpb:"Malicious mail that was blocked or removed with no user interaction.", tp:"Malicious content AND the user interacted, or credentials/payload impact is confirmed." } },
+    malware:{ rf:["File executed, or dropped files / persistence / new exclusions exist","Unsigned binary in Temp, AppData or Downloads","Came from cracked software, ClickFix, email or USB","Same hash on several hosts or recurring re-detection","Followed by C2-like traffic or credential-theft alerts"], os:["File hash: VirusTotal, MalwareBazaar, Hybrid Analysis","C2/download URLs and IPs: URLScan, AbuseIPDB, ThreatFox","Signer/publisher reputation of the binary","Search the family name for known behavior and IOCs"], vd:{ fp:"Benign signed tool misclassified: clean in sandbox/VT, trusted publisher, no behavior.", tpb:"Real malware/PUA that was blocked before execution with no further activity (still block and document).", tp:"It executed, persisted or contacted infrastructure — confirmed infection." } },
+    exec:{ rf:["Encoded/obfuscated command or download-and-execute (IEX, irm, curl|sh)","Parent is Office, browser, the Run dialog, RMM or a web server","Hidden window, execution-policy bypass, AMSI/logging tampering","Network connection or file write right after","Non-admin user or a server that should not run scripts"], os:["Decode first (Script Analyzer / CyberChef), then check extracted URLs/IPs in URLScan, VirusTotal, AbuseIPDB","Script/payload hash: VirusTotal, Hybrid Analysis","Download host age: WHOIS"], vd:{ fp:"Admin/dev automation with a known script and owner; commands are benign.", tpb:"Approved IT/DevOps script on schedule from the expected host and user.", tp:"Obfuscated or downloader behavior, unauthorized user/host, or a payload ran." } },
+    persist:{ rf:["Target path is user-writable or the binary is unsigned","Created by Office, a browser, a script host or an unknown parent","Name mimics a Windows or vendor component","Created right after a download or another alert","Same artifact on multiple hosts"], os:["Payload hash: VirusTotal, MalwareBazaar","URL/IP in the command: URLScan, AbuseIPDB","Compare names with the vendor's known service/task/key names"], vd:{ fp:"Known installer/updater or approved deployment with a signed binary.", tpb:"Admin or security-tool change documented in a ticket.", tp:"Persistence to unknown/malicious code, or defense tampering." } },
+    cred:{ rf:["Non-standard process touching LSASS/SAM/NTDS or requesting many tickets","Privileged accounts logged on to the host","Credentials used from new hosts/IPs afterwards","Known tools (Mimikatz, Rubeus, SharpHound) by name or hash","Followed by lateral movement or new persistence"], os:["Tool hashes: VirusTotal, MalwareBazaar","Any external IPs: AbuseIPDB, GreyNoise","Account exposure: HIBP, IntelX"], vd:{ fp:"Security/backup tool reading credentials as designed, or baseline noise.", tpb:"Authorized red team/pentest with scope and window.", tp:"Unauthorized credential access — treat all exposed credentials as compromised." } },
+    ransom:{ rf:["Rapid mass renames/extension change and a ransom note","Shadow copies or backups deleted; recovery disabled","EDR/AV tampering or BYOVD before encryption","Multiple hosts or shares affected","Earlier RMM, credential theft or vishing precursors"], os:["Ransom note/extension: ID Ransomware, Ransomware.live (family, leak site)","Encryptor hash: VirusTotal, MalwareBazaar","Attacker IPs/domains: AbuseIPDB, ThreatFox"], vd:{ fp:"Known backup/encryption/migration job (process, owner, schedule) with no notes or deletions.", tpb:"Approved bulk file operation or encryption project.", tp:"Ransomware behavior — activate incident response immediately." } },
+    c2:{ rf:["Regular beaconing intervals/jitter with small constant payloads","Rare or newly registered domain, or hosting-ASN destination; DGA-like names","Long/high-entropy DNS or TXT queries","Process is unusual for that traffic","Several hosts talk to the same destination"], os:["IP/domain: VirusTotal, AbuseIPDB, GreyNoise, Shodan, URLScan","Domain age/registrar: WHOIS; certificates: crt.sh","Known C2: ThreatFox, OTX"], vd:{ fp:"Known SaaS/CDN/updater traffic: reputable destination and expected process.", tpb:"Approved remote-access or monitoring tool with a known destination.", tp:"Malicious infrastructure or unexplained beaconing from an unexpected process." } },
+    brute:{ rf:["Many failures then a success from the same source","Distributed sources, one password across many accounts (spray)","Source is Tor/hosting/known-bad","Success followed by new devices, rules or admin actions","Targets include service or admin accounts"], os:["Source IP: AbuseIPDB, GreyNoise, Spur, Shodan","Credential-stuffing infrastructure: ThreatFox, OTX","Targeted account exposure: HIBP"], vd:{ fp:"Misconfigured app/service retrying an old password, or a user locking themselves out.", tpb:"Authorized vulnerability or pentest scan.", tp:"Hostile source with a success, or a spray across accounts." } },
+    web:{ rf:["Payload patterns (UNION, ../, <script>, ${jndi:, command injection) with 2xx responses","One source scanning many endpoints","New files / web shell, or the web server spawning cmd/powershell","Exploit tied to a recent CVE/KEV for this product","Post-exploit outbound connections"], os:["Source IP: AbuseIPDB, GreyNoise (mass scanner?), Shodan","CVE: NVD, CISA KEV, EPSS for exploitability","Search the payload string for known exploit/PoC signatures"], vd:{ fp:"Scanner noise blocked by the WAF with no 2xx/data, or a benign application error.", tpb:"Approved pentest/DAST from a known source IP.", tp:"Exploit attempt that succeeded or shows post-exploitation." } },
+    cloud:{ rf:["API calls from a new IP/ASN, Tor or unusual user agent","New access keys/users/roles, policy attaches, logging disabled","Calls this identity never makes (secrets, ListBuckets, IMDS)","Bulk data access or costly resource creation","Credential recently exposed (repo, stealer log)"], os:["Caller IP: AbuseIPDB, GreyNoise, Spur","Leaked key: search the key ID in public code leaks and IntelX","Resource/IP indicators: VirusTotal, Shodan"], vd:{ fp:"A known automation/service role doing its normal pattern.", tpb:"Approved engineer or pipeline change with ticket and matching source.", tp:"Unauthorized identity or IP using cloud credentials." } },
+    data:{ rf:["Volume far above the user's/app baseline","Off-hours, HR context (resignation) or a new destination","Sensitive labels or regulated data; external/personal destinations","Bulk archive/compress, USB, cloud upload or forwarding","Other access-anomaly alerts for the same user"], os:["Destination IP/domain: VirusTotal, AbuseIPDB, URLScan","External recipient domains: WHOIS, EmailRep","Account exposure: HIBP, IntelX"], vd:{ fp:"Normal job or report matching baseline and owner.", tpb:"Approved transfer, migration or handover with a ticket.", tp:"Unauthorized bulk access or transfer of data." } },
+    incident:{ rf:["Multiple stages (access + credentials + discovery/lateral)","Privileged user, server or domain controller involved","Hands-on-keyboard commands; tools in user-writable paths","Spreading to more devices or accounts","The earliest alert shows the initial access vector"], os:["Pivot every IOC (hash/IP/domain) in the Single IOC tab","Hashes/domains: VirusTotal, ThreatFox, OTX","Initial access source (URL/sender): URLScan, EmailRep"], vd:{ fp:"Over-correlation of unrelated benign alerts (noisy device).", tpb:"Authorized red team or IT admin activity with scope.", tp:"A correlated attack chain — contain and scope per playbook." } },
+  };
+  const AW_CAT_OF = {};
+  Object.entries({
+    ident:["ms_impossible_travel","gen_account_compromise","n_devicecode","n_aitm","n_vishing","n_riskyuser","n_riskysignin","n_mfafatigue","n_privrole","n_idppolicy","d_cs_identity","d_mdca_oauth"],
+    mail:["gen_phishing","n_quishing","d_mdo_click","d_mdo_spam","d_mail_gw","n_bec","ms_inbox_rule"],
+    malware:["cs_malware_hash","d_mde_malware","mde_malicious_macro","n_infostealer"],
+    exec:["cs_encoded_ps","n_clickfix","d_mde_amsi","n_lolbinx","d_linux_rev","n_package"],
+    persist:["sp_scheduled_task","n_newservice","n_wmi","mde_defender_exclusion","n_logclear","n_byovd","n_dllsideload","n_injection","n_rmm"],
+    cred:["cs_lsass_dump","d_mde_credtool","n_ad","n_ptt","d_mdi_honeytoken","d_mdi_recon","d_mdi_ntlm","ms_lateral_smb","cs_privilege_esc","d_canary"],
+    ransom:["cs_ransomware","d_mde_ransom","n_esxi","d_mdca_cloudransom"],
+    c2:["cs_cobalt_strike","gen_c2_traffic","d_pan_c2","d_ids","n_dnstunnel","n_tor","d_proxy"],
+    brute:["ms_brute_force","sp_ssh_brute","n_rdp"],
+    web:["sp_webshell","gen_vuln_exploit","n_edge","n_webattack","d_vuln_kev"],
+    cloud:["ms_azure_resource","n_cloudkey","d_guardduty","d_mdc_kv","d_mdc_k8s","n_miner"],
+    data:["ms_data_exfil","n_usb","n_insider","n_shadowai","d_mdca_share","d_mdc_storage"],
+    incident:["d_xdr_incident","d_cs_overwatch"],
+  }).forEach(([c, ids]) => ids.forEach(i => { AW_CAT_OF[i] = c; }));
+  // tailored guidance for the alerts you listed from the portal
+  const AW_REF_ALERT = {
+    d4_storage_cap:{ rf:["Cap reached early in the month or at an unusual time","Upload volume far above prior months, or new callers/IPs","Public/anonymous or partner upload paths on this account","Other Defender for Storage alerts in the gap (anonymous access, Tor, hash reputation)","Downstream apps consuming blobs that have no scan-result tag"], os:["Uploader IPs/ASNs from StorageBlobLogs: AbuseIPDB, GreyNoise (hosting, Tor, known-bad?)","Hashes of blobs uploaded since the cap: VirusTotal, MalwareBazaar","Domains/URLs inside blob metadata: URLScan, VirusTotal"], vd:{ fp:"Rare here, because the alert is state-based. 'FP' means the cap/account state was misread and scanning is actually running.", tpb:"Cap reached by an expected, owned workload (backup, data-lake load, migration) and no untrusted upload path exists.", tp:"Cap reached by abnormal/abusive uploads, or untrusted uploads now go unscanned — treat as a security gap and possible malware staging." } },
+    d4_sql_rows:{ rf:["Row count many times the login's baseline","Login is new, a person using a service account, or from a new IP","Off-hours, or right after failed logins / SQL injection alerts","SELECT * on PII/financial tables, BULK/OPENROWSET, or backup/export commands","Large outbound transfer from the client host afterwards"], os:["Client IP: AbuseIPDB, GreyNoise, Shodan; ASN/geo vs where the app lives","Application name/host: is it a known BI/ETL tool?","If the login looks like an email: HIBP, IntelX"], vd:{ fp:"Audit logs show normal row counts or no such query — the anomaly model misfired.", tpb:"A known report, ETL, migration or analytics job by an approved owner at the usual schedule and host.", tp:"Unexplained extraction by an unauthorized login/IP, especially of sensitive tables — treat as data theft." } },
+    d4_tecabans:{ rf:["File executed (process events exist) before or after prevention","Persistence, new Defender exclusions or dropped second-stage files","Came from cracked software, a game mod, ClickFix or email","Same hash on several devices or repeated re-detection","Credential-theft or browser-store alerts on the same host"], os:["File hash: VirusTotal, MalwareBazaar, Hybrid Analysis; compare with the Microsoft detection name","Download URL/domain: URLScan, VirusTotal, WHOIS age","If emailed: sender in EmailRep, URL in URLScan"], vd:{ fp:"Generic cloud/ML detection on a benign signed tool or installer: clean in sandbox/VT, trusted signer, never executed.", tpb:"Real malware/PUA that was prevented, never ran, with no other activity (still block and document).", tp:"File executed, or dropped components/persistence — confirmed infection." } },
+    d4_run_command:{ rf:["Invoker is not a known admin/automation, or signs in from a new IP","Script downloads/executes remote content, uses Base64, or creates users","Several VMs targeted by one caller in a short window","No change ticket; off-hours","Security tooling modified or managed-identity tokens requested"], os:["Caller IP: AbuseIPDB, GreyNoise, Spur (VPN, hosting, Tor)","URLs/IPs inside the script: URLScan, VirusTotal, WHOIS","Caller identity: sign-in risk and breach exposure (HIBP)"], vd:{ fp:"The script is benign (e.g. inventory) and only matched a keyword.", tpb:"Approved IaC/patching/support by a known caller with a ticket and a matching script.", tp:"Unauthorized caller or malicious script content." } },
+    d4_browser_theft:{ rf:["Process is unsigned, new, or runs from Temp/AppData/Downloads","Access to Login Data/Cookies/Local State followed by outbound traffic or an archive","Delivered via cracked software, ClickFix or malvertising","Follow-on sign-ins to the user's accounts from new IPs","Several devices show the same process/hash"], os:["Process hash: VirusTotal, MalwareBazaar (stealer family tags)","Exfil/C2 IPs and domains: AbuseIPDB, URLScan, ThreatFox","User accounts in stealer/breach sources: IntelX, HIBP","Download source domain: WHOIS age, URLScan"], vd:{ fp:"Legitimate backup, sync or password-manager tool reading browser data: signed, expected, no exfiltration.", tpb:"Authorized IT/forensics or migration utility run by staff.", tp:"Unknown/malicious process harvesting browser data — treat as credential and session compromise." } },
+    d4_entra_enable:{ rf:["Enabler is not help desk/IAM, or an unusual admin","Re-enabled minutes/hours after disruption without incident-owner approval","Sign-ins right after re-enable from the attacker's IP/ASN or a new device","Original persistence (MFA method, rule, consent) still present","The enabler's own account shows risk"], os:["Post-enable sign-in IPs: AbuseIPDB, GreyNoise, Spur","Compare with the original attacker IPs/ASN from the incident","Enabler identity exposure: HIBP, IntelX"], vd:{ fp:"Audit logs show the account was never disrupted or disabled — a stale alert correlation.", tpb:"Help desk re-enabled after verified identity checks and the incident owner closed remediation.", tp:"Re-enabled by an attacker or without remediation, restoring attacker access." } },
+    d4_devicecode_disruption:{ rf:["Device-code sign-in for a user who never uses device flow","Tokens used from hosting/VPN/residential-proxy IPs","Mailbox/Graph access, downloads or MFA/device/consent changes after sign-in","The lure reached several users (email, QR, call, Teams)","The user entered a code they did not request"], os:["Source IP/ASN: AbuseIPDB, GreyNoise, Spur","Lure URL/domain: URLScan, VirusTotal, WHOIS (newly registered?)","Sender domain/email: EmailRep","Search the lure URL/domain on URLScan for similar kit pages"], vd:{ fp:"The sign-in was not a device-code flow, or it came from the user's own known device.", tpb:"The user authorized a device code for their own TV/CLI/Teams Room and nothing abnormal followed.", tp:"The user was lured and tokens were issued to the attacker (disruption indicates high confidence) — complete eviction." } },
+    d4_cred_incident:{ rf:["Privileged or service account involved","Credentials used from a new host/IP after the theft alert","LSASS/browser/ticket access by an unknown process","Discovery, lateral or persistence alerts follow","Same tooling on other devices"], os:["Tool/process hashes: VirusTotal, MalwareBazaar","External IPs involved: AbuseIPDB, GreyNoise","User exposure: HIBP, IntelX"], vd:{ fp:"Admin/security tool reading credential stores as designed, with no later credential use.", tpb:"Authorized red team/pentest or IT recovery work with scope and ticket.", tp:"Unauthorized credential theft — assume the exposed credentials are compromised." } },
+    d4_asep:{ rf:["Value points to AppData/Temp/ProgramData or an unsigned binary","powershell/mshta/rundll32/cmd with a URL or encoded arguments","Written by Office, a browser, a script host or an unknown parent","Created shortly after a download or malware alert","Same key/value on other hosts"], os:["Payload hash: VirusTotal, MalwareBazaar, Hybrid Analysis","URL/domain in the command: URLScan, VirusTotal, WHOIS","Publisher/signer check of the binary"], vd:{ fp:"Known software installer/updater with a signed binary in Program Files matching the vendor.", tpb:"Approved admin/software deployment added the entry.", tp:"Persistence to a malicious or unknown payload." } },
+    d4_python:{ rf:["python.exe running from AppData/Temp/Downloads (portable runtime)","-c with exec/base64/socket/subprocess/urllib","Parent is Office, a browser, RMM, or cmd from an unknown source","Non-developer user or host","Outbound to a rare IP/domain right after"], os:["Script hash and decoded URLs/IPs: VirusTotal, URLScan, AbuseIPDB","Installed packages: check pip names for typosquats (PyPI, OSV)","Download host age: WHOIS"], vd:{ fp:"Developer/data-science/automation use matching the user's role and known scripts.", tpb:"Approved IT/DevOps automation, consistent with schedule and source.", tp:"Encoded / reverse-shell / downloader behavior, or an unauthorized runtime." } },
+    d4_multistage_cred_disc:{ rf:["Credential access followed by discovery within minutes on the same host","whoami /all, nltest, net group, dsquery/adfind, BloodHound artifacts","Privileged accounts logged on to the endpoint","Lateral logons from this host afterwards","Tools dropped in user-writable paths"], os:["Tool/process hashes: VirusTotal, MalwareBazaar","Outbound IPs/domains: AbuseIPDB, GreyNoise, URLScan","Initial access source (URL/sender): URLScan, EmailRep"], vd:{ fp:"IT admin troubleshooting or an inventory/vulnerability scanner with a known tool and owner.", tpb:"Authorized pentest/red team within scope and time window.", tp:"Hands-on-keyboard recon after credential theft — contain and scope." } },
+    d_mdo_zap:{ rf:["The user clicked or opened before removal","Credential entry or a file download after the click","Same campaign hit many recipients or executives","Lookalike sender domain, or SPF/DKIM/DMARC fail","Attachment type: HTML/ISO/OneNote/QR image"], os:["URL: URLScan, VirusTotal, WHOIS age","Sender domain/IP: EmailRep, AbuseIPDB, VirusTotal","Attachment hash: VirusTotal, Hybrid Analysis"], vd:{ fp:"Legitimate bulk/marketing mail reclassified after delivery; URL/file clean in VT and URLScan.", tpb:"Malicious mail was removed and nobody interacted during the exposure window.", tp:"A user interacted (click/open/credentials) — treat that user as compromised." } },
+    d_xdr_sqli:{ rf:["UNION / stacked / time-based payloads (UNION SELECT, WAITFOR, ' OR 1=1)","Statements succeeded and returned data","The same IP probing several apps, with rotating payloads","xp_cmdshell, OPENROWSET or new logins appear","Sensitive tables read after the injection"], os:["Client IP: AbuseIPDB, GreyNoise, Shodan (scanner or known attacker?)","User-Agent/tool: look for sqlmap signatures; search the payload string","If a known web product is involved: NVD / CISA KEV for related CVEs"], vd:{ fp:"DAST/pentest scanner or QA/ORM malformed SQL: no data returned, internal scanner source.", tpb:"Authorized security test, or a harmless app bug (faulty statement) that dev fixes.", tp:"Injection attempt or success by an outside actor; if data was returned, treat as a confirmed breach." } },
+    d_mdi_dcsync:{ rf:["The requester is not a domain controller or Azure AD Connect","Replication GUIDs (1131f6aa… / 1131f6ad…) in Event 4662 from a user/workstation","Replication rights granted recently","Followed by Golden Ticket / krbtgt activity or lateral movement","The source host shows credential-theft tooling"], os:["Source IP/host: if externally reachable, ASN in AbuseIPDB","Tool hashes on the source: VirusTotal","Account exposure: HIBP, IntelX"], vd:{ fp:"Legitimate DC replication partner, Azure AD Connect (MSOL_) or an AD backup/sync tool.", tpb:"Authorized AD security assessment (pentest) with scope.", tp:"Unauthorized replication — assume domain credential theft." } },
+  };
+  // ═══ WHERE TO LOOK: red flag -> exact screen / menu / table, by tool family ═══
+  // row = [what to check, Microsoft (Defender/Entra/Sentinel/Azure), CrowdStrike, Splunk, generic SIEM/EDR]
+  const AW_START = {
+    ms: "Defender portal (security.microsoft.com) › Incidents & alerts › open the alert › Alert story + Evidence and response.  Identity: Entra admin center › Monitoring & health › Sign-in logs / Audit logs.  Hunting: Defender portal › Hunting › Advanced hunting.",
+    cs: "Falcon console › Endpoint security › Endpoint detections › open the detection › process tree.  Then Investigate › Event search for the host.",
+    sp: "Splunk › Search & Reporting: start from the alert's index, host and user, then pivot with stats. Windows Security / Sysmon / auth logs hold the evidence.",
+    gen: "Open the alert in your SIEM/EDR, read the evidence and process tree first, then search logs for the user, host and IP.",
+  };
+  const AW_LOC_NOTE = "Menu names change between portal versions and licences. If you cannot find an item, use the portal's search box for the item name.";
+  const AW_LOC_CAT = {
+    ident: [
+      ["New country / ASN, VPN, hosting or Tor IP", "Entra admin center › Monitoring & health › Sign-in logs › open the event › Basic info (IP, location) and Additional details", "", "Splunk: sign-in index | stats count by user, src_ip, country, asn", "IdP sign-in log: filter by user, read IP, ASN and geo of each event"],
+      ["Legacy auth, odd user agent or unknown device", "Sign-in logs › event › Basic info (Client app) and Device info tab (browser, OS, managed/compliant)", "", "", "Sign-in log fields: client app, user agent, device ID, device trust"],
+      ["MFA method or device added / MFA prompts the user did not start", "Entra › Users › [user] › Authentication methods;  Audit logs › 'User registered security info';  Sign-in logs › Authentication Details tab", "", "", "IdP audit log: MFA / device registration events and sign-in MFA details"],
+      ["Inbox rules, forwarding, OAuth consents, bulk downloads", "Defender portal › Cloud apps › Activity log (filter the user);  Purview Audit: New-InboxRule / Set-InboxRule;  Entra › Enterprise applications › consents", "", "", "Mailbox audit log, OAuth app grants and file-download logs for that user"],
+      ["Account risk signals", "Entra › Protection › Identity Protection › Risky users / Risky sign-ins / Risk detections", "Falcon › Identity protection › Detections (if licensed)", "", "IdP risk dashboard or risky-user report"],
+      ["Same IP or ASN hitting several accounts", "Sentinel › Logs (SigninLogs) or Defender portal › Advanced hunting (Entra sign-in tables): where IPAddress == '<ip>' | summarize dcount(UserPrincipalName)", "", "Splunk: sign-in index src_ip=<ip> | stats dc(user)", "SIEM: group sign-ins by source IP across all users"],
+    ],
+    mail: [
+      ["Spoofed or lookalike sender; SPF/DKIM/DMARC fail; Reply-To mismatch", "Defender portal › Email & collaboration › Explorer (Threat Explorer) › open the message › Email details (Authentication, Sender, Reply-To)", "", "", "Message headers: Authentication-Results, From vs Reply-To vs Return-Path"],
+      ["Malicious URL / attachment verdict", "Explorer › message › URLs and Attachments tabs (verdict, detonation details)", "", "", "Email gateway message detail: URL/attachment verdict, then the OSINT checks below"],
+      ["Did the user click or open it?", "Explorer › URL clicks;  Advanced hunting: UrlClickEvents;  Incident › Evidence and response", "", "", "Gateway click-tracking and proxy logs for that URL"],
+      ["Other recipients of the same campaign", "Explorer › filter by sender, subject, URL or attachment hash", "", "", "Mail trace / message search by sender, subject or hash"],
+      ["Delivery action and remaining copies", "Explorer › Delivery action and Latest delivery location columns;  Action center › History", "", "", "Gateway action log: delivered, quarantined, removed"],
+      ["User sign-in after interacting", "Entra › Sign-in logs (that user, time window after the click);  Identity Protection", "", "", "Sign-in log for the user after the click time"],
+    ],
+    malware: [
+      ["Detection name, action taken, did it execute", "Defender portal › Incidents & alerts › Alerts › open alert › alert story and Evidence and response (file, action status)", "Falcon › Endpoint security › Endpoint detections › open detection › process tree and Action taken", "Splunk: AV/EDR logs or Sysmon EventCode=1 for the file hash", "EDR alert page: detection name, action taken, process tree"],
+      ["File path, signer, hash reputation", "Alert › Evidence › File › file page (prevalence, signer, first/last seen)", "Detection › file details (hash, path, signer) and Falcon Intelligence", "Sysmon EventCode=1/11: Image, Hashes, Signed", "Hash into VirusTotal / MalwareBazaar (OSINT below)"],
+      ["How it arrived (download, email, USB)", "Device page › Timeline around file creation;  Advanced hunting DeviceFileEvents (FileOriginUrl, FileOriginReferrerUrl)", "Investigate › Event search for the file hash/path on the host", "Splunk: Sysmon EventCode=11, then proxy logs near that time", "EDR host timeline ±30 min around file creation"],
+      ["Persistence, exclusions or second-stage files", "Device page › Timeline (±30 min) and Alerts tab;  Advanced hunting DeviceRegistryEvents", "Detection process tree, then Event search for task/registry/service creation on the host", "Splunk: Sysmon EventCode=13, Windows 4698 / 7045 on the host", "Host timeline: new tasks, services, Run keys, exclusions"],
+      ["Same hash on other devices", "Advanced hunting: DeviceFileEvents | where SHA256 == '<hash>' | summarize by DeviceName;  file page › Observed in organization", "Investigate › Hash search (hosts with this hash)", "Splunk: Hashes=*<hash>* | stats by host", "Hash search across EDR/SIEM"],
+    ],
+    exec: [
+      ["The full command line and parent process", "Defender portal › Alert › alert story (process tree) and Process page;  DeviceProcessEvents (ProcessCommandLine, InitiatingProcess*)", "Falcon › Endpoint detections › process tree; CommandLine field", "Splunk: Sysmon EventCode=1 / Windows 4688 (CommandLine, ParentImage); PowerShell 4104 for script content", "EDR process tree: command line, parent, user"],
+      ["Encoded or obfuscated content", "", "", "", "Copy it into the Script Analyzer tab here or CyberChef (Base64, reverse, char codes), then check extracted URLs/IPs"],
+      ["Network connection or download after it ran", "Device page › Timeline › Network events;  DeviceNetworkEvents for that process", "Event search: network connection events for the process/host", "Splunk: Sysmon EventCode=3 for the Image", "EDR / NetFlow: connections from that process right after launch"],
+      ["Files written or persistence created", "DeviceFileEvents / DeviceRegistryEvents / scheduled-task events on the device", "Event search: file write + registry + task events on the host", "Splunk: Sysmon EventCode=11/13; Windows 4698", "Host timeline for new files, Run keys, tasks"],
+      ["Same command on other hosts", "Advanced hunting: DeviceProcessEvents | where ProcessCommandLine has '<fragment>'", "Event search: CommandLine search across hosts", "Splunk: CommandLine=*<fragment>* | stats by host", "Search the command fragment across the fleet"],
+    ],
+    persist: [
+      ["What was created (task, service, key, driver, rule) and its target", "Device page › Timeline;  Advanced hunting DeviceRegistryEvents / DeviceProcessEvents / DeviceEvents", "Detection › process tree; Event search for registry/task/service creation", "Splunk: Windows 4698 (task), 7045/4697 (service), Sysmon 12/13/14 (registry), Sysmon 6 (driver)", "Host timeline: the new artifact and its target"],
+      ["Who created it (process, user, parent)", "Alert story › initiating process;  InitiatingProcess* columns", "Process tree: parent chain and user", "Sysmon EventCode=1: parent of the creating process", "EDR process tree for the creating process"],
+      ["Is the target file signed and known?", "Evidence › File page (signer, prevalence) + VirusTotal", "Detection › file details and signer", "Sysmon Signed / SignatureStatus fields", "Signer and hash reputation (OSINT below)"],
+      ["Did the payload already run?", "Device page › Timeline after the creation time;  Alerts tab", "Process tree children of the target; Event search after creation", "Splunk: Sysmon 1/3 for the target Image", "EDR timeline after the creation time"],
+      ["Same artifact on other hosts", "Advanced hunting: same key/value, task name or hash across DeviceName", "Event search / Hash search across hosts", "Splunk: same value across host", "Fleet search for the same name/path/hash"],
+    ],
+    cred: [
+      ["Which process touched LSASS/SAM/NTDS or requested tickets", "Defender portal › Alert story;  Advanced hunting DeviceEvents (OpenProcessApiCall) / DeviceProcessEvents;  MDI alert page for AD events", "Detection › process tree and Credential Access tactic details", "Splunk: Sysmon EventCode=10 (TargetImage lsass.exe); Windows 4662, 4768, 4769", "EDR alert detail: process and access rights"],
+      ["Accounts logged on to the host (the exposure)", "Device page › Logged on users;  Advanced hunting DeviceLogonEvents", "Falcon › Host details › logged-on users; Event search UserLogon", "Splunk: Windows 4624 for the host", "The host's logon sessions during the window"],
+      ["Were the credentials used elsewhere?", "Defender portal › Identities › user page › Timeline;  Advanced hunting IdentityLogonEvents (new source host/IP)", "Falcon Identity / Event search: logons for the account from new hosts", "Splunk: 4624 | stats values(host) by Account_Name, src_ip", "Logons for the exposed accounts after the alert time"],
+      ["Tools and hashes (Mimikatz, Rubeus, SharpHound)", "Alert › Evidence › Files › file pages and VirusTotal", "Detection › file hash; Falcon Intelligence", "Sysmon EventCode=1 Hashes", "Hash into VirusTotal / MalwareBazaar"],
+      ["Lateral movement or persistence afterwards", "Device page › Timeline;  Incident › Attack story", "Detection graph / Event search for remote logons and new tasks", "Splunk: 4624 type 3/10, 7045, 4698 from the host", "Remote logons and new services/tasks from this host"],
+    ],
+    ransom: [
+      ["Mass file modification / ransom note", "Defender portal › Incident › Alerts + Evidence;  Device page › Timeline (file events);  DeviceFileEvents", "Endpoint detections › ransomware detection details; Event search for file writes/renames", "Splunk: Sysmon EventCode=11/23, file audit 4663", "EDR file-activity view for the host"],
+      ["Shadow copies / backups / recovery disabled", "Advanced hunting DeviceProcessEvents (vssadmin, wbadmin, bcdedit)", "Event search: CommandLine with vssadmin/bcdedit", "Splunk: 4688 / Sysmon 1 CommandLine=*vssadmin*", "Process events with vssadmin / wbadmin / bcdedit"],
+      ["EDR tampering or BYOVD before encryption", "Defender portal › Alerts (tampering, driver load);  DeviceEvents ActionType == DriverLoad", "Sensor/tamper detections; driver-load events", "Splunk: Sysmon EventCode=6; Windows 7045", "Security-tool stop events and driver loads"],
+      ["Other hosts and shares affected", "Incident › Assets (Devices);  Advanced hunting file events on file servers", "Incident / Host search for the same detection", "Splunk: file events across file servers", "File-server audit logs and EDR alerts on other hosts"],
+      ["Precursors (RMM, credential theft, vishing)", "Incident › Attack story (earliest alerts);  Entra / help-desk audit for resets", "Incident graph: earliest detections", "Splunk: first-seen alerts for the host/user", "The earliest alerts on the first affected host"],
+    ],
+    c2: [
+      ["Beaconing pattern and destination", "Device page › Timeline › Network events;  Advanced hunting DeviceNetworkEvents (RemoteIP, RemoteUrl, InitiatingProcess)", "Detection network info; Event search NetworkConnect / DNS events", "Splunk: firewall/proxy/Sysmon 3 | timechart by dest", "Firewall / proxy / NetFlow: connection intervals to the destination"],
+      ["Which process makes the connection", "Alert story;  DeviceNetworkEvents InitiatingProcessFileName", "Process tree for the connection", "Sysmon EventCode=3 Image", "EDR network view: process to connection"],
+      ["Destination reputation and age", "", "", "", "OSINT section below (VirusTotal, AbuseIPDB, WHOIS, crt.sh)"],
+      ["DNS patterns (length, entropy, TXT)", "Sentinel › Logs (DnsEvents) or DeviceNetworkEvents;  DNS server logs", "Falcon DNS request events", "Splunk: DNS index | eval qlen=len(query)", "DNS resolver logs grouped by parent domain"],
+      ["Other hosts talking to the same destination", "Advanced hunting: DeviceNetworkEvents | where RemoteIP == '<ip>' | summarize by DeviceName", "Event search by remote IP/domain", "Splunk: dest_ip=<ip> | stats by src_ip", "Search the destination across all firewall/proxy logs"],
+    ],
+    brute: [
+      ["Failures then a success from the same source", "Entra › Sign-in logs (filter IP or user, Status);  Sentinel SigninLogs;  Windows 4625 / 4624", "Falcon Identity detections / Event search UserLogonFailed", "Splunk: 4625 then 4624 | stats by src_ip, Account_Name;  /var/log/auth.log for SSH", "Auth logs: group failures and successes by source IP and account"],
+      ["Spray pattern across accounts", "Sign-in logs › filter by IP › count distinct users;  Identity Protection password-spray detection", "", "Splunk: 4625 | stats dc(Account_Name) by src_ip", "One source against many accounts with one password"],
+      ["Source IP reputation", "", "", "", "OSINT section below (AbuseIPDB, GreyNoise, Spur, Shodan)"],
+      ["What happened after the success", "Sign-in logs › that session;  Defender portal › Cloud apps › Activity log;  device Timeline for RDP/SSH", "Process tree / Event search after the logon", "Splunk: process and file events for that session", "Commands, new accounts, MFA/rule changes after logon"],
+      ["Targeted account type", "Entra › Users (admin or service account?);  AD user attributes", "Host / user details", "Splunk: lookup of account type", "Is it an admin, service or exposed account?"],
+    ],
+    web: [
+      ["Request details and response (payload, status, size)", "WAF / App Gateway / Front Door logs in Log Analytics (AzureDiagnostics): blocked vs allowed", "", "Splunk: index=waf | stats by src_ip, rule, action; web access logs status=200", "WAF / web access log: URL, parameters, status code, response size"],
+      ["Did it succeed?", "App / DB logs and web server error logs around that time;  alert evidence", "Detection on the web server (process spawned by w3wp / nginx)", "Splunk: Sysmon 1 where parent is w3wp / nginx / httpd", "Web server spawning cmd/powershell/shell; new files in the web root"],
+      ["New files or web shell", "Device page › Timeline file creation in the web root;  DeviceFileEvents", "Event search: file writes under the web root", "Splunk: Sysmon 11 under wwwroot / html", "File-integrity / EDR file events in the web directory"],
+      ["Vulnerability and exploitability", "Defender portal › Vulnerability management › Weaknesses;  NVD, CISA KEV, EPSS (OSINT below)", "Falcon Spotlight › vulnerability for the host", "Scanner results (Tenable / Qualys) for the asset", "Vuln scanner + CISA KEV for the product / CVE"],
+      ["Source IP behavior", "", "", "", "OSINT below (AbuseIPDB, GreyNoise); search the IP across WAF/proxy logs"],
+    ],
+    cloud: [
+      ["Who or what made the API call, and from where", "Azure portal › Monitor › Activity log;  Entra sign-in logs (non-interactive too);  AWS: CloudTrail › Event history", "", "Splunk: sourcetype=aws:cloudtrail | stats by userIdentity.arn, sourceIPAddress, eventName", "Cloud audit log: identity, source IP, user agent, event name"],
+      ["New keys, users, roles, policy changes, logging disabled", "Activity log (role assignments);  Entra › Audit logs;  AWS CloudTrail: CreateAccessKey, AttachUserPolicy, StopLogging", "", "Splunk: eventName IN (CreateAccessKey, AttachUserPolicy, StopLogging, DeleteTrail)", "Cloud audit events for identity, permissions and logging changes"],
+      ["Resources created or data accessed", "Defender for Cloud › Security alerts › alert › affected resource;  Cost Management for spikes;  storage / Key Vault diagnostic logs", "AWS GuardDuty console › Findings › finding details (resource, actor)", "Splunk: CloudTrail data events (GetObject, ListBuckets)", "Resource inventory and billing anomaly check"],
+      ["Credential exposure (leaked key)", "", "", "", "Search the key ID in your secret scanning, GitHub and IntelX (OSINT below)"],
+      ["Container or VM activity", "Defender for Cloud › Alerts › resource;  AKS audit logs;  VM Activity log 'Run Command'", "", "", "Orchestrator audit logs and host EDR"],
+    ],
+    data: [
+      ["How much, to where, and by whom", "Defender portal › Cloud apps › Activity log;  Purview Audit: FileDownloaded, FileSyncDownloadedFull, sharing events", "", "Splunk: O365/DLP index | stats count, sum(size) by user, dest", "DLP / CASB / audit logs: volume by user and destination"],
+      ["Sensitivity of the data", "Purview › DLP alerts and sensitivity labels on the files", "", "", "DLP policy match details and data classification"],
+      ["Destination (USB, personal cloud, external email, GenAI)", "Device page › Timeline (USB, uploads);  DeviceEvents UsbDriveMounted;  proxy / SWG logs", "Falcon Device Control / Event search for USB and network", "Splunk: proxy index | stats by user, url, bytes_out", "Proxy / CASB / device-control logs"],
+      ["User baseline and HR context", "Compare with the user's normal activity over 30 days (Advanced hunting / audit); ask HR through the proper process", "", "", "30-day baseline of the same user"],
+      ["Related access anomalies", "Entra › Sign-in logs;  Identity Protection;  Defender alerts for the same user", "", "", "Other alerts for the same user in the SIEM"],
+    ],
+    incident: [
+      ["Attack story: what happened and in what order", "Defender portal › Incidents & alerts › Incidents › open incident › Attack story + Alerts tab (sort by time)", "Falcon › Incidents › open incident › graph / timeline; OverWatch notes", "Splunk ES › Incident Review › notable events by time", "Incident timeline from earliest to latest alert"],
+      ["All affected devices, users, mailboxes, apps", "Incident › Assets (Devices / Users / Mailboxes) and Evidence and response tabs", "Incident › hosts and users involved", "ES: assets and identities for the notable", "List of affected hosts and accounts"],
+      ["The earliest alert (likely entry point)", "Incident › Alerts sorted by first activity; open the earliest alert's story", "Earliest detection in the incident graph", "Earliest notable event", "First alert on the first affected asset"],
+      ["Actions already taken (automatic or manual)", "Incident › Evidence and response › Action center › History;  attack disruption actions", "Response actions / RTR history", "ES: response actions", "Containment actions already performed, and by whom"],
+      ["IOCs to pivot", "Evidence tab: files, IPs, URLs, users — paste them into the Quick-validate box below or the Single IOC tab", "", "", "Paste each IOC into Quick-validate"],
+    ],
+  };
+  // exact screens for the alerts you listed (Microsoft family): [what to check, where]
+  const AW_LOC_ALERT = {
+    d4_storage_cap: [["Which account hit the cap, and when", "Azure portal › Defender for Cloud › Security alerts › open the alert (storage account, date);  Storage account › Microsoft Defender for Cloud › Settings (monthly cap in GB)"], ["Upload volume and who uploaded", "Storage account › Monitoring › Logs: StorageBlobLogs, PutBlob/PutBlock by CallerIpAddress;  Monitoring › Metrics › Ingress"], ["Blobs left unscanned", "Storage account › Containers › blob › Index tags: a missing 'Malware Scanning scan result' tag means not scanned"], ["Other storage alerts in the same period", "Defender for Cloud › Security alerts › filter by the storage account"]],
+    d4_sql_rows: [["Which login, IP and app, and how many rows", "Azure portal › Defender for Cloud › Security alerts › the alert (principal, client IP, application);  or Defender portal › Incidents & alerts"], ["The actual queries", "Log Analytics › AzureDiagnostics, Category == SQLSecurityAuditEvents (statement_s, client_ip_s, application_name_s)"], ["Sensitive tables touched", "Microsoft Purview / SQL data discovery & classification on the database;  alert extended properties"], ["Login history and firewall changes", "Azure SQL server › Networking (firewall rules);  Entra sign-in logs if the login is Entra-based"]],
+    d4_tecabans: [["Detection name, action, did it execute", "Defender portal › Incidents & alerts › Alerts › open the alert › alert story and Evidence and response (action status)"], ["File origin and signer", "Alert › Evidence › File › file page (signer, prevalence, first seen);  Device page › Timeline for download events"], ["Quarantine and remediation state", "Defender portal › Assets › Devices › device › Overview;  Action center › History (quarantined files)"], ["Same hash on other devices", "File page › Observed in organization;  Advanced hunting DeviceFileEvents where SHA256 =="]],
+    d4_run_command: [["Who invoked Run Command, and from where", "Azure portal › Monitor › Activity log › filter Operation name 'Run Command on Virtual Machine' (Caller, IP, time)"], ["The script content", "Defender for Cloud › Security alerts › the alert › Extended properties;  VM › Run command history"], ["What the VM did next", "Defender portal › Assets › Devices › the VM's device page › Timeline;  DeviceProcessEvents (children of the guest agent)"], ["Caller identity risk", "Entra admin center › Sign-in logs for the caller;  Protection › Identity Protection › Risky users"]],
+    d4_browser_theft: [["Which process touched browser data", "Defender portal › Alerts › open the alert › alert story;  Evidence › Process / File"], ["Which browser files", "Alert › Evidence › Files (Login Data, Cookies, Local State paths);  DeviceFileEvents"], ["Network activity after the access (exfiltration)", "Device page › Timeline › Network events;  DeviceNetworkEvents"], ["Follow-on sign-ins using stolen sessions", "Entra › Sign-in logs for the user (new IP/device, token replay);  Identity Protection"]],
+    d4_entra_enable: [["The disruption action and its time", "Defender portal › Incidents & alerts › the original incident › Evidence and response › Action center › History (attack disruption: user disabled)"], ["Who enabled the account", "Entra admin center › Monitoring & health › Audit logs › filter 'Enable account' / Update user (Initiated by, IP, time)"], ["Sign-ins after the re-enable", "Entra › Sign-in logs for the user after the enable time"], ["Leftover persistence from the original incident", "Entra › Users › user › Authentication methods, Devices, Applications;  mailbox rules: Defender portal › Cloud apps › Activity log"]],
+    d4_devicecode_disruption: [["Disruption actions taken", "Defender portal › Incident › Evidence and response › Action center › History (user disabled / sessions revoked)"], ["The device-code sign-in", "Entra admin center › Sign-in logs › open the event › Additional details › Original transfer method: Device code flow (SigninLogs: AuthenticationProtocol == deviceCode), plus IP and app"], ["Activity between token issuance and disruption", "Defender portal › Cloud apps › Activity log (filter user + time);  Purview audit: MailItemsAccessed, FileDownloaded"], ["MFA, device and consent changes", "Entra › Audit logs: User registered security info, Consent to application, Add device"]],
+    d4_cred_incident: [["The incident story and credential technique", "Defender portal › Incidents & alerts › Incidents › open the incident › Attack story + Alerts tab"], ["User and devices involved", "Incident › Assets › Users and Devices;  Identities › user page › Timeline"], ["Use of the stolen credentials", "Advanced hunting IdentityLogonEvents / DeviceLogonEvents for the user (new hosts/IPs);  Entra Sign-in logs"], ["Tools and hashes", "Alert › Evidence › Files › file pages and VirusTotal"]],
+    d4_asep: [["The registry key, value and writing process", "Defender portal › Alert story › Evidence (Registry value / Process);  Device page › Timeline"], ["The file the value points to", "Alert › Evidence › File (signer, prevalence);  VirusTotal"], ["How the write happened", "Alert story process tree;  DeviceRegistryEvents (RegistryKey, RegistryValueData, InitiatingProcess*)"], ["The same key/value elsewhere", "Advanced hunting DeviceRegistryEvents across DeviceName"]],
+    d4_python: [["Full command line and parent", "Defender portal › Alert story / Process page;  DeviceProcessEvents ProcessCommandLine"], ["Where the interpreter runs from", "Alert › Process › Image path (portable python in AppData / Temp?);  device Timeline"], ["Decode an inline payload", "Script Analyzer tab (this tool) or CyberChef; then check extracted URLs/IPs in the OSINT section"], ["Network and files afterwards", "Device page › Timeline › Network + File events;  DeviceNetworkEvents"]],
+    d4_multistage_cred_disc: [["Attack story order", "Defender portal › Incidents & alerts › Incidents › Attack story;  Alerts tab sorted by time"], ["Credential access evidence", "The credential alert › Evidence;  Device page › Timeline"], ["Discovery commands", "Advanced hunting DeviceProcessEvents: whoami /all, nltest, net group, dsquery, adfind"], ["Logged-on accounts and lateral logons", "Device page › Logged on users;  Advanced hunting DeviceLogonEvents / IdentityLogonEvents from this host"]],
+    d_mdo_zap: [["Delivery vs removal time", "Defender portal › Email & collaboration › Explorer (Threat Explorer) › Delivery action, Latest delivery location;  Action center › History"], ["Who clicked or opened", "Explorer › the message › URL clicks;  Advanced hunting UrlClickEvents"], ["Other recipients", "Explorer › filter by sender / subject / URL / hash"], ["Sender authentication", "Explorer › Email details (SPF, DKIM, DMARC, Reply-To)"]],
+    d_xdr_sqli: [["Principal, client IP and statement", "Defender portal › Incidents & alerts › open the alert › Evidence;  or Azure portal › Defender for Cloud › Security alerts (extended properties)"], ["The injected statements, and did they succeed", "Log Analytics › AzureDiagnostics, Category == SQLSecurityAuditEvents (statement_s, succeeded_s, client_ip_s)"], ["The web request that produced it", "WAF / App Gateway / web server logs for the source IP and time (find the vulnerable endpoint and parameter)"], ["Post-exploitation", "SQL audit: xp_cmdshell, OPENROWSET, new logins;  Defender portal › Devices › the SQL host's timeline"]],
+    d_mdi_dcsync: [["Requesting host, account and DC", "Defender portal › the MDI alert › Evidence (source computer, account, domain controller)"], ["The replication events", "DC Security log Event 4662 with replication GUIDs;  Advanced hunting IdentityDirectoryEvents"], ["The permission change that enabled it", "AD 'Replicating Directory Changes' rights; Events 5136 / 4728 near that time;  Defender portal › Identities"], ["Compromise of the source host", "Device page › Timeline;  Advanced hunting DeviceProcessEvents (tools)"]],
+  };
+  function awFamily(t) {
+    const n = t.name || "";
+    if (t.platform === "crowdstrike" || /^\[CS\]/.test(n)) return "cs";
+    if (t.platform === "splunk") return "sp";
+    if (t.platform === "defender" || t.platform === "sentinel" || /^\[(MDE|MDO|MDI|MDCA|MDC|XDR|M365|Defender)/.test(n)) return "ms";
+    return "gen";
+  }
+  function awWhere(t) {
+    const fam = awFamily(t), b = AW_LOC_ALERT[t.id];
+    if (b) return b.map(r => ({ c: r[0], p: r[1] }));
+    const rows = AW_LOC_CAT[AW_CAT_OF[t.id]] || AW_LOC_CAT.incident;
+    return rows.map(r => ({ c: r[0], p: (fam === "ms" ? (r[1] || r[4]) : fam === "cs" ? (r[2] || r[4] || r[1]) : fam === "sp" ? (r[3] || r[4] || r[1]) : (r[4] || r[1])) || "" })).filter(x => x.p);
+  }
+  function awPathHtml(p) { return esc(p).replace(/ › /g, ' <span class="aw-sep">›</span> '); }
+  function awStartHtml(t) { return `<div class="aw-start"><b>📍 Start here:</b> ${awPathHtml(awStartText(awFamily(t)))}</div>`; }
+  function awWhereHtml(t) {
+    const rows = awWhere(t);
+    return `<details class="aw-d aw-loc" open><summary>📍 Where to look — go straight to the right screen</summary>
+      ${rows.map((x, i) => `<div class="aw-loc-row"><div class="aw-loc-n">${i + 1}</div><div class="aw-loc-b"><div class="aw-loc-c">${esc(x.c)}</div><div class="aw-loc-p">${awPathHtml(x.p)}</div></div></div>`).join("")}
+      <div class="aw-sop-note">${esc(AW_LOC_NOTE)}</div></details>`;
+  }
+  // ═══ STEP QUERIES: native to each security tool (KQL / CQL / SPL), placed under the SOP steps ═══
+  let awQL = (() => { try { return localStorage.getItem("hawkeye-ql") || "auto"; } catch (e) { return "auto"; } })();
+  let awQReg = [];
+  const AW_QLANG = { kql: "KQL", cql: "CQL", spl: "SPL" };
+  const AW_QLANG_LONG = { kql: "KQL — Defender / Sentinel", cql: "CQL — CrowdStrike Falcon", spl: "SPL — Splunk" };
+  // q = { t: title, src: 'ah' (Defender Advanced hunting) | 'la' (Sentinel / Log Analytics), kql, cql, spl }
+  const AW_Q = {
+    proc_tree: { t: "Process activity on the host (command line + parent)", src: "ah",
+      kql: `DeviceProcessEvents\n| where DeviceName startswith "<host>" and Timestamp > ago(1d)\n| project Timestamp, AccountName, FileName, ProcessCommandLine, InitiatingProcessFileName, InitiatingProcessCommandLine\n| order by Timestamp desc`,
+      cql: `#event_simpleName=ProcessRollup2 ComputerName=/^<host>/i\n| table([@timestamp, UserName, ImageFileName, CommandLine, ParentBaseFileName])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=1 host=<host>*\n| table _time, User, Image, CommandLine, ParentImage` },
+    cmd_fleet: { t: "Same command line on other hosts", src: "ah",
+      kql: `DeviceProcessEvents\n| where ProcessCommandLine has "<cmd>"\n| summarize Hosts=dcount(DeviceName), Users=make_set(AccountName) by FileName`,
+      cql: `#event_simpleName=ProcessRollup2 CommandLine=/<cmd>/i\n| groupBy([ComputerName, UserName])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=1 CommandLine="*<cmd>*"\n| stats dc(host) as hosts values(User) by Image` },
+    hash_fleet: { t: "Same file hash on other devices", src: "ah",
+      kql: `DeviceFileEvents\n| where SHA256 == "<hash>"\n| summarize Devices=make_set(DeviceName), First=min(Timestamp), Last=max(Timestamp)`,
+      cql: `#event_simpleName=ProcessRollup2 SHA256HashData=<hash>\n| groupBy([ComputerName, ImageFileName])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" Hashes="*<hash>*"\n| stats values(host) by Image` },
+    file_origin: { t: "How the file arrived (download origin, writer)", src: "ah",
+      kql: `DeviceFileEvents\n| where SHA256 == "<hash>"\n| project Timestamp, DeviceName, FileName, FolderPath, FileOriginUrl, FileOriginReferrerUrl, InitiatingProcessFileName`,
+      cql: `#event_simpleName=NewExecutableWritten SHA256HashData=<hash>\n| table([@timestamp, ComputerName, TargetFileName, SHA256HashData])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=11 host=<host>*\n| table _time, Image, TargetFilename` },
+    net_host: { t: "Network connections from the host", src: "ah",
+      kql: `DeviceNetworkEvents\n| where DeviceName startswith "<host>" and Timestamp > ago(1d)\n| summarize Conns=count() by RemoteIP, RemoteUrl, RemotePort, InitiatingProcessFileName\n| order by Conns desc`,
+      cql: `#event_simpleName=NetworkConnectIP4 ComputerName=/^<host>/i\n| groupBy([RemoteAddressIP4, RemotePort], function=count())`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=3 host=<host>*\n| stats count by DestinationIp, DestinationPort, Image` },
+    dest_fleet: { t: "Other hosts talking to the same IP", src: "ah",
+      kql: `DeviceNetworkEvents\n| where RemoteIP == "<ip>"\n| summarize Devices=make_set(DeviceName) by InitiatingProcessFileName`,
+      cql: `#event_simpleName=NetworkConnectIP4 RemoteAddressIP4=<ip>\n| groupBy([ComputerName])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=3 DestinationIp=<ip>\n| stats values(host) by Image` },
+    dns_domain: { t: "Who resolved this domain", src: "ah",
+      kql: `DeviceNetworkEvents\n| where RemoteUrl has "<domain>"\n| summarize by DeviceName, InitiatingProcessFileName`,
+      cql: `#event_simpleName=DnsRequest DomainName=<domain>\n| groupBy([ComputerName])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=22 QueryName="*<domain>*"\n| stats values(host) by Image` },
+    persist_reg: { os: "Windows", t: "Autostart (Run key / Winlogon) changes on the host", src: "ah",
+      kql: `DeviceRegistryEvents\n| where DeviceName startswith "<host>" and RegistryKey has_any (@"\\CurrentVersion\\Run", @"\\CurrentVersion\\RunOnce", @"\\Winlogon")\n| project Timestamp, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessFileName`,
+      cql: `#event_simpleName=AsepValueUpdate ComputerName=/^<host>/i\n| table([@timestamp, RegObjectName, RegValueName, RegStringValue])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=13 host=<host>* TargetObject="*\\\\CurrentVersion\\\\Run*"\n| table _time, Image, TargetObject, Details` },
+    sched_task: { os: "Windows", t: "Scheduled tasks created on the host", src: "ah",
+      kql: `DeviceEvents\n| where DeviceName startswith "<host>" and ActionType == "ScheduledTaskCreated"\n| project Timestamp, InitiatingProcessFileName, InitiatingProcessCommandLine, AdditionalFields`,
+      cql: `#event_simpleName=ScheduledTaskRegistered ComputerName=/^<host>/i\n| table([@timestamp, TaskName, TaskExecCommand, TaskExecArguments])`,
+      spl: `index=* source="WinEventLog:Security" EventCode=4698 host=<host>*\n| table _time, SubjectUserName, TaskName` },
+    svc_new: { os: "Windows", t: "New services installed on the host", src: "ah",
+      kql: `DeviceEvents\n| where DeviceName startswith "<host>" and ActionType == "ServiceInstalled"\n| project Timestamp, InitiatingProcessFileName, AdditionalFields`,
+      spl: `index=* source="WinEventLog:System" EventCode=7045 host=<host>*\n| table _time, Service_Name, Service_File_Name, Service_Account` },
+    driver_load: { os: "Windows", t: "Drivers loaded on the host (BYOVD check)", src: "ah",
+      kql: `DeviceEvents\n| where ActionType == "DriverLoad" and DeviceName startswith "<host>"\n| project Timestamp, FileName, SHA256, InitiatingProcessFileName`,
+      cql: `#event_simpleName=DriverLoad ComputerName=/^<host>/i\n| table([@timestamp, ImageFileName, SHA256HashData])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=6 host=<host>*\n| table _time, ImageLoaded, Hashes, Signed` },
+    lsass: { os: "Windows", t: "Credential-dumping commands and LSASS access", src: "ah",
+      kql: `DeviceEvents\n| where ActionType == "OpenProcessApiCall" and FileName =~ "lsass.exe"\n| project Timestamp, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine`,
+      cql: `#event_simpleName=ProcessRollup2 CommandLine=/sekurlsa|lsadump|comsvcs.*MiniDump|procdump.*lsass/i\n| table([@timestamp, ComputerName, UserName, CommandLine])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=10 TargetImage="*\\\\lsass.exe"\n| stats count by host, SourceImage, GrantedAccess` },
+    ransom_cmds: { os: "Windows", t: "Shadow-copy / recovery tampering commands", src: "ah",
+      kql: `DeviceProcessEvents\n| where ProcessCommandLine has_any ("vssadmin delete shadows","wmic shadowcopy delete","wbadmin delete","bcdedit")\n| project Timestamp, DeviceName, AccountName, ProcessCommandLine`,
+      cql: `#event_simpleName=ProcessRollup2 CommandLine=/vssadmin.*delete|wbadmin.*delete|bcdedit.*recoveryenabled/i\n| table([@timestamp, ComputerName, UserName, CommandLine])`,
+      spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=1 (CommandLine="*vssadmin*delete*" OR CommandLine="*wbadmin*delete*" OR CommandLine="*bcdedit*")\n| table _time, host, User, CommandLine` },
+    logged_on: { t: "Accounts logged on to the host (the exposure)", src: "ah",
+      kql: `DeviceLogonEvents\n| where DeviceName startswith "<host>" and Timestamp > ago(7d)\n| summarize Logons=count(), Last=max(Timestamp) by AccountName, LogonType`,
+      cql: `#event_simpleName=UserLogon ComputerName=/^<host>/i\n| groupBy([UserName, LogonType], function=count())`,
+      spl: `index=* source="WinEventLog:Security" EventCode=4624 host=<host>*\n| stats count latest(_time) as last by Account_Name, Logon_Type` },
+    logon_elsewhere: { t: "Where else did this account log on?", src: "ah",
+      kql: `DeviceLogonEvents\n| where AccountName =~ "<user>" and Timestamp > ago(3d)\n| summarize Hosts=make_set(DeviceName), IPs=make_set(RemoteIP) by LogonType`,
+      cql: `#event_simpleName=UserLogon UserName=<user>\n| groupBy([ComputerName, LogonType], function=count())`,
+      spl: `index=* source="WinEventLog:Security" EventCode=4624 Account_Name=<user>\n| stats values(host) values(Source_Network_Address) by Logon_Type` },
+    signin_user: { t: "Sign-ins for the user (last 7 days)", src: "la",
+      kql: `SigninLogs\n| where UserPrincipalName =~ "<user>" and TimeGenerated > ago(7d)\n| project TimeGenerated, IPAddress, Location, AppDisplayName, ClientAppUsed, ResultType, DeviceDetail, ConditionalAccessStatus\n| order by TimeGenerated desc`,
+      spl: `index=* sourcetype=*signin* user="<user>"\n| table _time, src_ip, app, result  // adjust to your identity log source` },
+    signin_ip: { t: "Accounts this IP touched (failures vs success)", src: "la",
+      kql: `SigninLogs\n| where IPAddress == "<ip>"\n| summarize Users=dcount(UserPrincipalName), Fails=countif(ResultType != "0"), Success=countif(ResultType == "0") by IPAddress`,
+      spl: `index=* sourcetype=*signin* src_ip=<ip>\n| stats dc(user) count by src_ip  // adjust to your identity log source` },
+    audit_user: { t: "Account, MFA and role changes for the user", src: "la",
+      kql: `AuditLogs\n| where TimeGenerated > ago(7d) and tostring(TargetResources) has "<user>"\n| project TimeGenerated, OperationName, InitiatedBy, Result, TargetResources`,
+      spl: `index=* sourcetype=*aad* "<user>" (operationName="*security info*" OR operationName="*role*" OR operationName="*Consent*")\n| table _time, operationName, initiatedBy.user.userPrincipalName` },
+    inbox_rules: { t: "Inbox rules / forwarding created by the user", src: "la",
+      kql: `OfficeActivity\n| where Operation in ("New-InboxRule","Set-InboxRule","UpdateInboxRules","Set-Mailbox") and UserId =~ "<user>"\n| project TimeGenerated, Operation, ClientIP, Parameters`,
+      spl: `index=* sourcetype=*o365* Operation IN ("New-InboxRule","Set-InboxRule") UserId="<user>"\n| table _time, Operation, ClientIP, Parameters` },
+    mail_sender: { t: "Everything this sender / domain delivered", src: "ah",
+      kql: `EmailEvents\n| where SenderFromAddress =~ "<sender>" or SenderFromDomain =~ "<domain>"\n| summarize Recipients=dcount(RecipientEmailAddress), Msgs=count() by Subject, DeliveryAction`,
+      spl: `index=* sourcetype=*mail* sender="<sender>"\n| stats count by recipient, subject  // adjust to your mail log source` },
+    url_clicks: { t: "Who clicked this URL / domain", src: "ah",
+      kql: `UrlClickEvents\n| where Url has "<domain>" or Url == "<url>"\n| project Timestamp, AccountUpn, Url, ActionType, IsClickedThrough` },
+    mail_attach: { t: "Who received this attachment hash", src: "ah",
+      kql: `EmailAttachmentInfo\n| where SHA256 == "<hash>"\n| project Timestamp, RecipientEmailAddress, FileName, SenderFromAddress` },
+    dl_volume: { t: "Bulk downloads by the user (per hour)", src: "la",
+      kql: `OfficeActivity\n| where UserId =~ "<user>" and Operation in ("FileDownloaded","FileSyncDownloadedFull")\n| summarize Files=count() by bin(TimeGenerated,1h), ClientIP\n| order by Files desc`,
+      spl: `index=* sourcetype=*o365* UserId="<user>" Operation IN ("FileDownloaded","FileSyncDownloadedFull")\n| timechart span=1h count by ClientIP` },
+    auth_fs: { t: "Failures vs successes from the source IP", src: "la",
+      kql: `SigninLogs\n| where IPAddress == "<ip>"\n| summarize Fails=countif(ResultType != "0"), Success=countif(ResultType == "0") by UserPrincipalName`,
+      cql: `#event_simpleName=/UserLogon|UserLogonFailed2/ RemoteAddressIP4=<ip>\n| groupBy([UserName, #event_simpleName], function=count())`,
+      spl: `index=* source="WinEventLog:Security" (EventCode=4625 OR EventCode=4624) Source_Network_Address=<ip>\n| stats count by EventCode, Account_Name` },
+    ct_user: { t: "Cloud API calls by the identity (CloudTrail)", src: "la",
+      kql: `AWSCloudTrail\n| where UserIdentityArn has "<user>"\n| summarize count() by EventName, SourceIpAddress`,
+      spl: `index=* sourcetype=aws:cloudtrail userIdentity.arn="*<user>*"\n| stats count by eventName, sourceIPAddress` },
+    az_caller: { t: "Azure operations by the caller", src: "la",
+      kql: `AzureActivity\n| where Caller =~ "<user>"\n| project TimeGenerated, OperationNameValue, ResourceGroup, Resource, CallerIpAddress\n| order by TimeGenerated desc` },
+    alerts_for: { t: "Other alerts for this user or host", src: "ah",
+      kql: `AlertEvidence\n| where AccountUpn =~ "<user>" or DeviceName startswith "<host>"\n| join kind=inner AlertInfo on AlertId\n| project Timestamp, Title, Severity, DeviceName, AccountUpn\n| order by Timestamp desc` },
+    dns_long: { t: "Long / high-volume DNS queries", src: "la",
+      kql: `DnsEvents\n| extend L = strlen(Name)\n| where L > 50\n| summarize Q=count() by ClientIP, Name`,
+      spl: `index=dns\n| eval L=len(query)\n| where L>50\n| stats count by src_ip, query` },
+    web_waf: { t: "WAF hits by source IP and rule", src: "la",
+      kql: `AzureDiagnostics\n| where Category has "WebApplicationFirewall"\n| summarize count() by clientIP_s, ruleName_s, action_s\n| sort by count_ desc`,
+      spl: `index=waf\n| stats count by src_ip, rule, action\n| sort - count` },
+  };
+  const AW_QCAT = {
+    ident:    { look: ["signin_user", "signin_ip"], dig: ["audit_user", "inbox_rules"], mit: ["signin_user"] },
+    mail:     { look: ["mail_sender", "url_clicks"], dig: ["mail_attach", "signin_user"], mit: ["mail_sender"] },
+    malware:  { look: ["proc_tree", "hash_fleet"], dig: ["file_origin", "persist_reg", "net_host"], mit: ["hash_fleet"] },
+    exec:     { look: ["proc_tree"], dig: ["net_host", "persist_reg", "sched_task"], mit: ["cmd_fleet"] },
+    persist:  { look: ["persist_reg", "sched_task", "svc_new"], dig: ["proc_tree", "driver_load", "net_host"], mit: ["hash_fleet"] },
+    cred:     { look: ["lsass", "logged_on"], dig: ["logon_elsewhere", "proc_tree"], mit: ["logon_elsewhere"] },
+    ransom:   { look: ["ransom_cmds", "proc_tree"], dig: ["driver_load", "logged_on", "net_host"], mit: ["ransom_cmds"] },
+    c2:       { look: ["net_host", "dns_domain"], dig: ["proc_tree", "dns_long"], mit: ["dest_fleet"] },
+    brute:    { look: ["auth_fs", "signin_user"], dig: ["signin_ip", "logon_elsewhere"], mit: ["auth_fs"] },
+    web:      { look: ["web_waf"], dig: ["proc_tree", "file_origin"], mit: ["web_waf"] },
+    cloud:    { look: ["az_caller", "ct_user"], dig: ["audit_user", "signin_user"], mit: ["ct_user"] },
+    data:     { look: ["dl_volume"], dig: ["signin_user", "net_host"], mit: ["dl_volume"] },
+    incident: { look: ["alerts_for"], dig: ["proc_tree", "logged_on", "logon_elsewhere"], mit: ["hash_fleet", "dest_fleet"] },
+  };
+  // alert-specific step queries for the alerts you listed (inline = this alert only)
+  const AW_QALERT = {
+    d_linux_rev: { look: [{ t: "Reverse-shell commands on the Linux host", os: "Linux", src: "ah",
+        kql: `DeviceProcessEvents\n| where DeviceName startswith "<host>" and ProcessCommandLine has_any ("/dev/tcp/","bash -i","nc -e","mkfifo","socat","python -c")\n| project Timestamp, AccountName, ProcessCommandLine, InitiatingProcessFileName`,
+        cql: `#event_simpleName=ProcessRollup2 ComputerName=/^<host>/i CommandLine=/\\/dev\\/tcp\\/|bash -i|nc -e|mkfifo|socat/\n| table([@timestamp, UserName, ImageFileName, CommandLine, ParentBaseFileName])`,
+        spl: `index=linux host=<host>* ("/dev/tcp/" OR "bash -i" OR "nc -e" OR "mkfifo" OR "socat")\n| table _time, host, user, _raw` }],
+      dig: [{ t: "Persistence: cron, authorized_keys, new users, services", os: "Linux", src: "la",
+        kql: `Syslog\n| where Computer startswith "<host>" and SyslogMessage has_any ("crontab","authorized_keys","useradd","systemctl enable","adduser")\n| project TimeGenerated, Computer, ProcessName, SyslogMessage`,
+        spl: `index=linux host=<host>* (crontab OR "authorized_keys" OR useradd OR "systemctl enable")\n| table _time, host, user, _raw` },
+        { t: "Privilege escalation: sudo / su / SUID", os: "Linux", src: "la",
+        kql: `Syslog\n| where Computer startswith "<host>" and SyslogMessage has_any ("sudo:","su:","chmod u+s","setuid")\n| project TimeGenerated, ProcessName, SyslogMessage`,
+        spl: `index=linux host=<host>* (sudo OR "su:" OR "chmod u+s")\n| table _time, user, _raw` }],
+      mit: [{ t: "Same reverse-shell pattern on other Linux hosts", os: "Linux", src: "ah",
+        kql: `DeviceProcessEvents\n| where ProcessCommandLine has_any ("/dev/tcp/","bash -i","mkfifo")\n| summarize Hosts=make_set(DeviceName) by AccountName`,
+        cql: `#event_simpleName=ProcessRollup2 CommandLine=/\\/dev\\/tcp\\/|bash -i|mkfifo/\n| groupBy([ComputerName, UserName])`,
+        spl: `index=linux ("/dev/tcp/" OR "bash -i" OR "mkfifo")\n| stats values(host) by user` }] },
+    sp_ssh_brute: { look: [{ t: "SSH failures vs successes by source and account", os: "Linux", src: "la",
+        kql: `Syslog\n| where Computer startswith "<host>" and ProcessName == "sshd" and SyslogMessage has_any ("Failed password","Accepted password","Accepted publickey")\n| extend Result = iif(SyslogMessage has "Failed","Failed","Accepted")\n| summarize Attempts=count() by Result, Computer`,
+        spl: `index=linux host=<host>* ("Failed password" OR "Accepted password" OR "Accepted publickey")\n| rex "(?<result>Failed|Accepted) \\w+ for (invalid user )?(?<acct>\\S+) from (?<src>\\d+\\.\\d+\\.\\d+\\.\\d+)"\n| stats count by result, acct, src\n| sort - count` }],
+      dig: [{ t: "Commands and account changes after a successful login", os: "Linux", src: "la",
+        kql: `Syslog\n| where Computer startswith "<host>" and SyslogMessage has_any ("sudo","useradd","authorized_keys","crontab")\n| project TimeGenerated, ProcessName, SyslogMessage`,
+        spl: `index=linux host=<host>* (sudo OR useradd OR "authorized_keys" OR crontab)\n| table _time, user, _raw` }],
+      mit: [{ t: "Same source IP against other hosts", os: "Linux", src: "la",
+        kql: `Syslog\n| where SyslogMessage has "<ip>" and ProcessName == "sshd"\n| summarize Attempts=count() by Computer`,
+        spl: `index=linux "Failed password" "<ip>"\n| stats count by host` }] },
+    n_esxi: { look: [{ t: "ESXi: SSH enabled, shell logins, VM kill / power-off", os: "ESXi", src: "la",
+        kql: `Syslog\n| where SyslogMessage has_any ("SSH access has been enabled","Shell login","esxcli vm process kill","vim-cmd vmsvc/power.off")\n| project TimeGenerated, Computer, SyslogMessage`,
+        spl: `index=esxi ("SSH access has been enabled" OR "esxcli vm process kill" OR "vim-cmd vmsvc/power.off")\n| table _time, host, _raw` }],
+      dig: [{ t: "Who logged in to ESXi / vCenter", os: "ESXi", src: "la",
+        kql: `Syslog\n| where Computer has "esx" and SyslogMessage has_any ("Accepted password","Accepted publickey","logged in")\n| project TimeGenerated, Computer, SyslogMessage`,
+        spl: `index=esxi ("Accepted password" OR "Accepted publickey" OR "logged in")\n| table _time, host, _raw` }, "alerts_for"], mit: [] },
+    d_mdc_k8s: { look: [{ t: "Cluster-admin bindings and pod exec (AKS audit)", os: "Kubernetes", src: "la", kql: `AKSAudit\n| where Verb == "create" and RequestUri has_any ("clusterrolebindings","pods/exec")\n| project TimeGenerated, Verb, RequestUri, User, SourceIps` }],
+      dig: [{ t: "Miner / reverse-shell strings in container logs", os: "Kubernetes", src: "la", kql: `ContainerLogV2\n| where LogMessage has_any ("xmrig","stratum+tcp","/dev/tcp")\n| project TimeGenerated, PodName, LogMessage` }], mit: [] },
+    n_miner: { look: [{ t: "Connections to mining pools / stratum ports", src: "ah",
+        kql: `DeviceNetworkEvents\n| where RemotePort in (3333,4444,5555,7777,14444) or RemoteUrl has_any ("pool.","xmr","nanopool","minexmr")\n| summarize Hosts=dcount(DeviceName) by RemoteUrl, RemotePort`,
+        cql: `#event_simpleName=NetworkConnectIP4 RemotePort=/^(3333|4444|5555|7777|14444)$/\n| groupBy([ComputerName, RemoteAddressIP4, RemotePort])`,
+        spl: `index=* (dest_port=3333 OR dest_port=4444 OR dest_port=5555 OR dest_port=7777 OR dest_port=14444)\n| stats count by src_ip, dest_ip, dest_port` }], dig: ["proc_tree", "net_host"], mit: ["dest_fleet"] },
+    sp_webshell: { look: [{ t: "Web server process spawning a shell", src: "ah",
+        kql: `DeviceProcessEvents\n| where InitiatingProcessFileName in~ ("w3wp.exe","nginx","httpd","apache2","php-fpm","java","tomcat9") and FileName in~ ("cmd.exe","powershell.exe","bash","sh","dash")\n| project Timestamp, DeviceName, InitiatingProcessFileName, FileName, ProcessCommandLine`,
+        cql: `#event_simpleName=ProcessRollup2 ParentBaseFileName=/^(w3wp.exe|nginx|httpd|apache2|php-fpm|java)$/i ImageFileName=/(cmd.exe|powershell.exe|\\/bash|\\/sh)$/i\n| table([@timestamp, ComputerName, ParentBaseFileName, ImageFileName, CommandLine])`,
+        spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=1 (ParentImage="*\\\\w3wp.exe" OR ParentImage="*\\\\httpd.exe" OR ParentImage="*\\\\java.exe") (Image="*\\\\cmd.exe" OR Image="*\\\\powershell.exe")\n| table _time, host, ParentImage, Image, CommandLine  // Linux web servers: use auditd/EDR process events` }],
+      dig: [{ t: "New files in the web root (web shell)", src: "ah",
+        kql: `DeviceFileEvents\n| where ActionType == "FileCreated" and FolderPath has_any ("wwwroot","/var/www","htdocs","inetpub")\n| project Timestamp, DeviceName, FileName, FolderPath, InitiatingProcessFileName`,
+        spl: `index=* source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=11 (TargetFilename="*\\\\inetpub\\\\*" OR TargetFilename="*\\\\wwwroot\\\\*")\n| table _time, host, Image, TargetFilename` }, "web_waf"], mit: ["web_waf"] },
+    d4_storage_cap: { look: [{ t: "Uploads by caller IP (find the spike)", src: "la", kql: `StorageBlobLogs\n| where OperationName in ("PutBlob","PutBlock","PutBlockList") and AccountName =~ "<storage_account>"\n| summarize Uploads=count(), Bytes=sum(RequestBodySize) by CallerIpAddress, bin(TimeGenerated,1d)\n| order by Bytes desc` }], dig: [{ t: "Other Defender for Cloud alerts on this storage account", src: "la", kql: `SecurityAlert\n| where ProductName has "Defender for Cloud" and Entities has "<storage_account>"\n| project TimeGenerated, AlertName, AlertSeverity` }], mit: [] },
+    d4_sql_rows: { look: [{ t: "Rows returned per login / IP (volume vs baseline)", src: "la", kql: `AzureDiagnostics\n| where Category == "SQLSecurityAuditEvents"\n| summarize Rows=sum(toint(response_rows_d)), Queries=count() by server_principal_name_s, client_ip_s, bin(TimeGenerated,1h)\n| order by Rows desc` }], dig: [{ t: "What that login ran (statements)", src: "la", kql: `AzureDiagnostics\n| where Category == "SQLSecurityAuditEvents" and server_principal_name_s =~ "<user>"\n| project TimeGenerated, client_ip_s, application_name_s, statement_s, response_rows_d\n| order by TimeGenerated desc` }], mit: [] },
+    d4_tecabans: { look: [{ t: "Defender detections with this threat name", src: "ah", kql: `DeviceEvents\n| where ActionType == "AntivirusDetection"\n| extend t=parse_json(AdditionalFields)\n| where tostring(t.ThreatName) has "Tecabans"\n| project Timestamp, DeviceName, FileName, FolderPath, SHA256`, }, "proc_tree"], dig: ["file_origin", "persist_reg"], mit: ["hash_fleet"] },
+    d4_run_command: { look: [{ t: "Run Command operations by the caller", src: "la", kql: `AzureActivity\n| where OperationNameValue =~ "MICROSOFT.COMPUTE/VIRTUALMACHINES/RUNCOMMAND/ACTION" and Caller =~ "<user>"\n| project TimeGenerated, Caller, CallerIpAddress, ResourceGroup, Resource, ActivityStatusValue` }], dig: ["proc_tree", { t: "Other VMs this caller touched with Run Command", src: "la", kql: `AzureActivity\n| where OperationNameValue has "RUNCOMMAND" and Caller =~ "<user>"\n| summarize VMs=make_set(Resource) by CallerIpAddress` }], mit: [] },
+    d4_browser_theft: { look: [{ t: "Non-browser access to browser credential stores", src: "ah", kql: `DeviceFileEvents\n| where FolderPath has_any (@"\\Chrome\\User Data", @"\\Edge\\User Data", @"\\Firefox\\Profiles") and FileName in~ ("Login Data","Cookies","Web Data","logins.json","key4.db") and InitiatingProcessFileName !in~ ("chrome.exe","msedge.exe","firefox.exe")` }], dig: ["net_host", "signin_user"], mit: ["hash_fleet"] },
+    d4_entra_enable: { look: [{ t: "Account enable operations", src: "la", kql: `AuditLogs\n| where OperationName == "Enable account" and tostring(TargetResources) has "<user>"\n| project TimeGenerated, InitiatedBy, TargetResources, Result` }], dig: ["signin_user", "audit_user"], mit: [] },
+    d4_devicecode_disruption: { look: [{ t: "Device-code sign-ins for the user", src: "la", kql: `SigninLogs\n| where AuthenticationProtocol =~ "deviceCode" and UserPrincipalName =~ "<user>"\n| project TimeGenerated, IPAddress, AppDisplayName, Location, ResultType` }], dig: ["audit_user", "inbox_rules", "dl_volume"], mit: ["signin_user"] },
+    d4_cred_incident: { look: ["alerts_for"], dig: ["logon_elsewhere", "lsass"], mit: ["hash_fleet"] },
+    d4_asep: { look: [{ t: "Autostart registry writes (Run / RunOnce / Winlogon / IFEO)", src: "ah", kql: `DeviceRegistryEvents\n| where ActionType == "RegistryValueSet" and RegistryKey has_any (@"\\CurrentVersion\\Run", @"\\CurrentVersion\\RunOnce", @"\\Winlogon", "Image File Execution Options")\n| project Timestamp, DeviceName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessFileName, InitiatingProcessCommandLine` }], dig: ["proc_tree", "hash_fleet"], mit: [] },
+    d4_python: { look: [{ t: "Python launched with inline / risky arguments", src: "ah", kql: `DeviceProcessEvents\n| where FileName in~ ("python.exe","python3.exe","pythonw.exe") and ProcessCommandLine has_any ("-c ","base64","exec(","socket","subprocess","urllib","pty.spawn")\n| project Timestamp, DeviceName, AccountName, ProcessCommandLine, InitiatingProcessFileName` }], dig: ["net_host", "persist_reg"], mit: ["cmd_fleet"] },
+    d4_multistage_cred_disc: { look: ["alerts_for"], dig: [{ t: "Discovery commands (whoami, nltest, net group, dsquery, adfind)", src: "ah", kql: `DeviceProcessEvents\n| where ProcessCommandLine has_any ("whoami /all","nltest","net group","net user /domain","systeminfo","ipconfig /all","dsquery","adfind")\n| summarize Cmds=dcount(ProcessCommandLine) by DeviceName, AccountName, bin(Timestamp,30m)\n| where Cmds > 4` }, "logged_on", "logon_elsewhere"], mit: ["hash_fleet"] },
+    d_mdo_zap: { look: [{ t: "ZAP removals (delivery vs removal)", src: "ah", kql: `EmailPostDeliveryEvents\n| where ActionType has "ZAP"\n| project Timestamp, NetworkMessageId, ActionType, ActionResult, RecipientEmailAddress` }, "url_clicks"], dig: ["mail_sender", "mail_attach"], mit: [] },
+    d_xdr_sqli: { look: [{ t: "Injection patterns in SQL audit (and did they succeed?)", src: "la", kql: `AzureDiagnostics\n| where Category == "SQLSecurityAuditEvents" and statement_s has_any ("' OR ","UNION SELECT","xp_cmdshell","WAITFOR DELAY","1=1")\n| project TimeGenerated, server_principal_name_s, client_ip_s, application_name_s, succeeded_s, statement_s` }], dig: ["web_waf"], mit: [] },
+    d_mdi_dcsync: { look: [{ t: "Directory replication requests", src: "ah", kql: `IdentityDirectoryEvents\n| where ActionType has "replication"\n| project Timestamp, ActionType, AccountName, DeviceName, IPAddress, AdditionalFields` }], dig: ["logon_elsewhere", "lsass"], mit: [] },
+  };
+  function awQObj(x) { return typeof x === "string" ? AW_Q[x] : x; }
+  function awQsFor(t, g) { const b = AW_QALERT[t.id]; if (b) return b[g] || []; const c = AW_QCAT[AW_CAT_OF[t.id]]; return c ? (c[g] || []) : []; }
+  function awQNative(t) { return { ms: "kql", cs: "cql", sp: "spl", gen: "kql" }[awFamily(t)]; }
+  function awQPick(q, t) {
+    const want = awQL === "auto" ? awQNative(t) : awQL;
+    for (const l of [want, "kql", "spl", "cql"]) if (q[l]) return { lang: l, text: q[l], want, fallback: l !== want };
+    return null;
+  }
+  function awPhVal(keys) { for (const k of keys) { const el = $("awf_" + k); if (el && el.value.trim()) return el.value.trim(); } return ""; }
+  const AW_PH = { host: ["hostname","target_host","src_host","device_name","vm_name"], user: ["upn","username","target_upn","actor_upn","account","principal","principal_login","user"], ip: ["src_ip","client_ip","caller_ip","signin_ip","remote_ip","dest_ip","enabler_ip"], hash: ["file_hash_sha256","file_hash_md5","attachment_hash","document_hash","driver_hash","payload_hash"], domain: ["sender_domain","dest_domain","domain","queried_domain"], url: ["malicious_url","dest_url","url","lure_url","payload_url","landing_page"], sender: ["sender"], cmd: ["cmdline","command","python_cmdline","pasted_command"], storage_account: ["storage_account"] };
+  function awFill(text, lang) {
+    return text.replace(/<(host|user|ip|hash|domain|url|sender|cmd|storage_account)>/g, (m, k) => {
+      let v = awPhVal(AW_PH[k]); if (!v) return m;
+      if (k === "ip" || k === "domain" || k === "url") { try { v = refangSmart(v); } catch (e) {} }
+      v = v.replace(/["\\]/g, "");
+      if (k === "cmd") { v = v.slice(0, 60); if (lang === "cql") v = v.replace(/[.*+?^${}()|[\]\/]/g, "\\$&"); }
+      return v;
+    });
+  }
+  function awRunHint(l, q) {
+    if (l === "cql") return "Run in: Falcon › Investigate › Event search (or Next-Gen SIEM › Advanced event search)";
+    if (l === "spl") return "Run in: Splunk › Search & Reporting";
+    return q.src === "la" ? "Run in: Sentinel / Log Analytics › Logs" : "Run in: Defender portal › Hunting › Advanced hunting";
+  }
+  function awQCard(x, t) {
+    const q = awQObj(x); if (!q) return ""; const p = awQPick(q, t); if (!p) return "";
+    const i = awQReg.push(q) - 1;
+    return `<div class="aw-q" data-qi="${i}"><div class="aw-q-h"><span class="aw-q-t">${esc(q.t)}</span><span class="aw-q-l" data-l="${p.lang}">${AW_QLANG[p.lang]}</span>${(q.os || (p.lang === "spl" && /Sysmon|WinEventLog/.test(p.text) ? "Windows" : "")) ? `<span class="aw-q-os">${esc(q.os || "Windows")}</span>` : ""}<button type="button" class="aw-q-cp" data-copyq="${i}">Copy</button></div><div class="aw-q-run">${esc(awRunHint(p.lang, q))}</div><pre>${esc(awFill(p.text, p.lang))}</pre>${p.fallback ? `<div class="aw-q-fb">No ${AW_QLANG[p.want]} version of this check yet — showing ${AW_QLANG[p.lang]}. Use the 📍 Where to look path for the ${AW_QLANG[p.want]} screen.</div>` : ""}</div>`;
+  }
+  function awQlBar(t) {
+    const nat = awQNative(t), b = (v, label) => `<button type="button" data-ql="${v}" class="${awQL === v ? "on" : ""}">${label}</button>`;
+    return `<div class="aw-ql"><span>🔎 Query language:</span>${b("auto", "Auto — " + AW_QLANG[nat] + " (this alert's tool)")}${b("kql", "KQL")}${b("cql", "CQL")}${b("spl", "SPL")}</div>`;
+  }
+  function awRenderQs() {
+    const t = awCurrentTemplate; if (!t) return; awQReg = [];
+    document.querySelectorAll("#aw-sop .aw-qs").forEach(box => {
+      const cards = awQsFor(t, box.dataset.grp).map(x => awQCard(x, t)).join("");
+      box.innerHTML = cards ? `<div class="aw-qs-h">🔎 Queries for these steps — ${esc(AW_QLANG_LONG[awQL === "auto" ? awQNative(t) : awQL])}</div>${cards}` : "";
+    });
+    document.querySelectorAll("#aw-sop [data-ql]").forEach(b => b.classList.toggle("on", b.dataset.ql === awQL));
+  }
+  function awRefreshQ() {
+    const t = awCurrentTemplate; if (!t) return;
+    document.querySelectorAll("#aw-sop .aw-q").forEach(c => { const q = awQReg[+c.dataset.qi]; if (!q) return; const p = awQPick(q, t); if (p) c.querySelector("pre").textContent = awFill(p.text, p.lang); });
+  }
+  function awQsText(t) {
+    const out = ["", `STEP QUERIES (${AW_QLANG_LONG[awQL === "auto" ? awQNative(t) : awQL]})`];
+    ["look", "dig", "mit"].forEach(g => awQsFor(t, g).forEach(x => { const q = awQObj(x); if (!q) return; const p = awQPick(q, t); if (!p) return; out.push(`  [${g}] ${q.t} (${AW_QLANG[p.lang]})`, "    " + awFill(p.text, p.lang).replace(/\n/g, "\n    ")); }));
+    return out;
+  }
+  function awHuntLang(h) {
+    if (/^#event_simpleName/.test(h)) return "cql";
+    if (/^(index=|\|)/.test(h) || /sourcetype=/.test(h.split("|")[0])) return "spl";
+    if (/^[A-Z][A-Za-z]+\s*\|/.test(h)) return "kql";
+    return "text";
+  }
+  // ═══ OPERATIONS LAYER: priority + time-box, first-5-minutes, access, containment guardrails,
+  //     recovery & close-out, hand-off note, message templates, team settings, save-to-case ═══
+  const AW_X = ["__h_hand","x_escalate_to","x_time_spent","x_open_questions","x_missing","x_next_step","__h_evid","x_evidence","x_contain","x_approval","x_rollback","__h_rec","x_recovery","x_comms","x_privacy","__h_close","x_tuning","x_lessons"];
+  AW_TEMPLATES.forEach(t => {
+    if (t.fields.includes("x_evidence")) return;
+    const k = t.fields.findIndex(f => ["verdict","analyst","notes"].includes(f)), at = k < 0 ? t.fields.length : k;
+    t.fields = [...t.fields.slice(0, at), ...AW_X, ...t.fields.slice(at)];
+  });
+  Object.assign(AW_FIELD_LABELS_RAW, {
+    __h_hand: "📤 HAND-OFF / ESCALATION", __h_evid: "🧾 EVIDENCE & CONTAINMENT", __h_rec: "♻ RECOVERY & COMMUNICATIONS", __h_close: "✅ CLOSE-OUT",
+    x_escalate_to: "Hand-off · escalate to (name / team / on-call)", x_time_spent: "Hand-off · time spent so far (minutes)", x_open_questions: "Hand-off · open questions — what is still unclear?",
+    x_missing: "Hand-off · missing telemetry or access (what blocked you?)", x_next_step: "Hand-off · recommended next step",
+    x_evidence: "Evidence · what you captured and where it is stored (screenshots, exports, hashes, originals)", x_contain: "Containment · actions taken (who / what / when UTC)",
+    x_approval: "Containment · approved by", x_rollback: "Containment · rollback notes (how to undo each change)",
+    x_recovery: "Recovery · how you verified it is clean / back to normal", x_comms: "Comms · who was notified (user, manager, help desk, privacy/legal)",
+    x_privacy: "Comms · possible personal / regulated data exposed? (yes / no / unknown)", x_tuning: "Close-out · tuning note: why it fired and what would stop it (FP / TP-Benign)", x_lessons: "Close-out · lessons learned / playbook gap",
+  });
+  // ── team config (saved in this browser; export/import to share) ──
+  const AW_TB_DEFAULT = { critical: 10, high: 20, medium: 30, low: 45 };
+  let awCfg = (() => { try { const o = JSON.parse(localStorage.getItem("hawkeye-team-cfg") || "null"); if (o && typeof o === "object") return o; } catch (e) {} return {}; })();
+  function awCfgSave() { try { localStorage.setItem("hawkeye-team-cfg", JSON.stringify(awCfg)); } catch (e) {} }
+  const awTimebox = t => (awCfg.tb && +awCfg.tb[t.severity]) || AW_TB_DEFAULT[t.severity] || 30;
+  const awStartText = fam => (awCfg.start && awCfg.start[fam]) || AW_START[fam];
+  const awAlertCfg = t => (awCfg.alerts && awCfg.alerts[t.id]) || {};
+  const awSafeUrl = u => (/^https?:\/\//i.test((u || "").trim()) ? u.trim() : "");
+  // ── priority check ──
+  const AW_PM_UP = ["Privileged, admin or service account involved","Critical asset: server, domain controller, executive or VIP","Internet-facing or externally reachable system","Sensitive or regulated data possibly involved","More than one host or user affected","Active attacker behavior (hands-on-keyboard, lateral movement, persistence)","User interacted, or the payload actually executed"];
+  const AW_PM_DN = ["Blocked / prevented and never executed","Known test, lab system or approved change window","Known scanner or authorized pentest"];
+  const awBaseP = t => ({ critical: 1, high: 2, medium: 3, low: 4 }[t.severity] || 3);
+  function awPrioCalc(t) {
+    const base = awBaseP(t), ups = [], dns = [];
+    document.querySelectorAll('#aw-sop input[data-k^="pm-"]').forEach(cb => { if (!cb.checked) return; const i = +cb.dataset.k.slice(3); if (i < AW_PM_UP.length) ups.push(AW_PM_UP[i]); else dns.push(AW_PM_DN[i - AW_PM_UP.length]); });
+    const net = ups.length - dns.length, adj = net >= 4 ? -2 : net >= 2 ? -1 : net <= -2 ? 1 : 0;
+    return { base, p: Math.min(4, Math.max(1, base + adj)), ups, dns };
+  }
+  function awPrioText(t) { const r = awPrioCalc(t); return `P${r.p} (${r.p < r.base ? "raised from P" + r.base + ": " + r.ups.join("; ") : r.p > r.base ? "lowered from P" + r.base + ": " + r.dns.join("; ") : "base P" + r.base + " from " + t.severity + " severity"})`; }
+  function awUpdatePrio() {
+    const t = awCurrentTemplate; if (!t) return; const r = awPrioCalc(t);
+    const s = document.querySelector("#aw-sop .aw-prio-sum"), o = document.querySelector("#aw-sop .aw-prio-out");
+    if (s) s.textContent = `⚖ Priority check — suggested P${r.p}` + (r.p !== r.base ? ` (base P${r.base})` : "");
+    if (o) o.textContent = awPrioText(t);
+  }
+  // ── access needed ──
+  const AW_ACCESS = {
+    ms: ["Defender portal: view incidents/alerts and Advanced hunting (for example Security Reader; isolating devices needs an operator-level role)","Entra admin center: read Sign-in logs and Audit logs (for example Reports Reader or Security Reader)","Sentinel / Log Analytics: Reader on the workspace (for the 'Run in: Sentinel' queries)"],
+    cs: ["Falcon: a role that can view detections and run Event search (for example Falcon Analyst)","For containment or Real Time Response: a response role — ask your admin; never use shared accounts"],
+    sp: ["Splunk: search access to the Windows, Sysmon, auth, proxy and cloud indexes used here","Enterprise Security: permission to review notable events"],
+    gen: ["Read access to your SIEM/EDR alert console and log search","Access to the email gateway, proxy or firewall consoles if the alert touches them"],
+  };
+  const AW_ACCESS_CAT = { mail: ["Email & collaboration: Threat Explorer / message trace"], ident: ["Entra: Identity Protection reports and user authentication methods (read)"], cred: ["Identity alerts and domain-controller Security logs (read)"], cloud: ["Azure Reader + Log Analytics Reader, or AWS read-only / Security Audit"], data: ["Purview audit and DLP reports (read)"] };
+  // ── containment guardrails (capture first / do not / who approves) ──
+  const AW_GUARD = {
+    ident:{ cap:["Export the user's sign-in rows (IP, app, user agent, result) as CSV or screenshot","Note current MFA methods, registered devices and app consents before changing them","Export mailbox rules and forwarding settings","Record risk level and last sign-in times"], dont:["Don't just reset the password — also revoke sessions/tokens","Don't contact the user through the possibly compromised mailbox or chat; use a phone call","Don't delete rules or consents before exporting them"], ok:"Disabling a normal user: analyst or on-call per policy. VIP, executive or admin accounts: get manager/IAM approval first." },
+    mail:{ cap:["Save the original message (.eml/.msg) with full headers","Record message ID, recipients and delivery status","Save URL/attachment scan results and a screenshot of the landing page","List who clicked or opened"], dont:["Don't open links or attachments outside a sandbox or isolated browser","Don't forward the live phish — attach it as .eml","Don't purge messages before saving a copy"], ok:"Purging mail and blocking senders/domains: analyst can usually act. Blocking a vendor or partner domain needs the business owner." },
+    malware:{ cap:["Record hash, path, detection name and timestamps (UTC)","Export or screenshot the process tree","Keep the quarantined sample (do not delete it)","List network connections and persistence artifacts"], dont:["Don't delete the file — quarantine it","Don't run the sample outside a sandbox","Don't reimage before collecting what policy requires (memory/disk)"], ok:"Isolating a normal workstation: analyst. Servers, executives, medical or production systems: system owner / manager approval." },
+    exec:{ cap:["Full command line and parent chain","A copy of the script content (do not execute it)","PowerShell 4104 / script-block log entries","Decoded payload and extracted URLs/IPs"], dont:["Don't run or paste the command to 'see what happens'","Don't kill processes before capturing the process tree"], ok:"Isolating a normal workstation: analyst. Servers and production systems: owner / manager approval." },
+    persist:{ cap:["Export the task / service / registry definition before changing it","Target file and hash","Creating process and user","Creation timeline (UTC)"], dont:["Don't delete the persistence before exporting it and identifying the payload","Don't assume removing the entry removes the payload"], ok:"Removing persistence on a normal host: analyst. Servers: owner approval." },
+    cred:{ cap:["List every account logged on to the host (the exposure)","Log excerpts (for example 4662 / 4769 / Sysmon 10) and tool hashes","Memory image if policy allows","Time window of exposure"], dont:["Don't reset only one account — scope every exposed account","Don't reboot the host (it destroys memory evidence)","Don't announce resets in channels the attacker may read"], ok:"Privileged and service-account resets (and any krbtgt reset) need the AD/IAM team and a change approval because of service impact." },
+    ransom:{ cap:["Ransom note and a sample encrypted file (with extension)","Encryptor hash and process","Screenshots; list of affected hosts and shares","Backup state and location"], dont:["Don't reboot or power off unless the IR lead says so (memory evidence)","Don't connect backups to the affected network","Don't contact the attacker or pay — escalate to management and legal"], ok:"Isolate affected hosts immediately. Wider shutdowns and external communication need the incident commander / management." },
+    c2:{ cap:["Export connection logs (destination, ports, intervals)","PCAP / flow data if available","The process making the connection","DNS logs for the domain"], dont:["Don't block the destination before scoping during an active intrusion — coordinate with the IR lead","Don't browse to or ping the C2 from your own machine"], ok:"Perimeter blocks: network team per change process; emergency blocks as policy allows." },
+    brute:{ cap:["Source IPs, target accounts, timestamps and success/failure counts","Auth/sign-in log export for the window","Details of any successful session"], dont:["Don't lock out a shared or service account without checking dependencies","Don't block a whole ASN without an impact review"], ok:"Blocking an IP: analyst. Disabling service accounts: owner approval." },
+    web:{ cap:["Full request/response from WAF / web logs","A copy of any web shell or uploaded file with hash","Web server access and error logs for the window","Application version and CVE"], dont:["Don't delete the web shell before copying it","Don't patch or restart before capturing volatile data if compromise is suspected"], ok:"Taking the site offline: application owner / management (business impact)." },
+    cloud:{ cap:["Export CloudTrail / Activity log for the principal and window","List resources, keys and roles created","Cost / billing snapshot","Key ID and where it was exposed"], dont:["Don't delete attacker-created resources before snapshotting evidence","Don't rotate a production key without checking dependent services"], ok:"Disabling production service roles or keys: cloud/app owner approval." },
+    data:{ cap:["Audit logs: what, when, where","DLP match details","Destination details","HR/legal reference (through the proper channel)"], dont:["Don't confront the user or discuss in open channels","Don't wipe devices or accounts before HR and legal agree (insider cases)"], ok:"Insider or HR-related actions need HR and legal approval." },
+    incident:{ cap:["Incident ID, timeline export and the list of affected assets/users","Actions already taken (automatic and manual)","IOC list"], dont:["Don't contain in parallel without an incident lead","Don't coordinate in channels that may be compromised"], ok:"The incident lead decides containment order and business-impact trade-offs." },
+  };
+  const AW_GUARD_ALL = ["Record every change: what, who, UTC time — and how to undo it (rollback).","Use an out-of-band channel (phone or a separate chat) if mail or chat may be compromised — don't tip off the attacker.","Act only when the risk of waiting is greater than the business impact. If unsure, ask the incident lead."];
+  const AW_REC = {
+    ident:["Sessions and tokens revoked, password reset, MFA re-registered","Rogue inbox rules, consents and devices removed","Re-checked sign-ins for 24–48 h: no activity from the attacker IP"],
+    mail:["Messages removed from all mailboxes; sender/domain/URL blocked","Re-ran the mail search: none remain","Users who interacted re-checked (sign-ins and endpoint)"],
+    malware:["Re-ran the process/hash query: no new executions","Persistence removed and verified after a scan or reboot","Host scanned clean or reimaged per policy before returning to the user"],
+    exec:["Re-ran the command-line search: no new executions","Persistence and dropped files removed","Network indicators blocked and no new connections"],
+    persist:["Persistence entry removed and payload deleted/quarantined","Verified after reboot that it does not return","Same artifact searched fleet-wide"],
+    cred:["Every exposed credential reset; tickets/tokens invalidated","No new logons from unexpected hosts for 48 h","Source host cleaned or rebuilt"],
+    ransom:["Attacker access paths closed (VPN, RMM, accounts) before restoring","Systems restored from clean backups and verified before reconnecting","Monitoring raised on restored systems"],
+    c2:["Destination blocked; no further connections from the fleet","Host cleaned and verified","Related domains/IPs hunted"],
+    brute:["Source blocked; no new successes from it","Targeted accounts reviewed and MFA enforced","Lockout/spray detections confirmed working"],
+    web:["Vulnerability patched or mitigated; WAF rule in place","Web shell removed; file integrity checked","Credentials reachable from the server rotated"],
+    cloud:["Keys rotated; unauthorized resources and identities removed","Logging confirmed on; no new calls from the attacker IP","Least-privilege review scheduled"],
+    data:["Data exposure scoped and owner/legal informed","Access controls tightened","Destination/recipient access revoked where possible"],
+    incident:["All affected assets contained and cleaned","Timeline and root cause recorded","Detection gaps listed for engineering"],
+  };
+  const AW_CLOSE = ["Verdict chosen with evidence (FP / TP-Benign / TP)","Quality gate: scope known (users, hosts, data) and nothing left unexplained","IOCs recorded in the ticket/case and blocked where appropriate","Containment verified — re-ran the check and the behavior stopped","Affected users/owners informed; access restored only after cleanup","Changes documented with rollback notes","Possible personal/regulated data exposure assessed — if yes or unknown, privacy/legal informed (deadlines are set by law and contract; check yours)","Ticket updated: summary, 5Ws, evidence links, verdict, time spent","Tuning: for FP / TP-Benign, wrote why it fired and what would stop it (exclusions need owner approval and an expiry)","Lessons learned / playbook gap noted"];
+  // the portal alerts with tailored content are not in AW_CAT_OF, so map them for guardrails / recovery / access
+  const AW_OPS_CAT = { d4_storage_cap: "cloud", d4_sql_rows: "data", d4_tecabans: "malware", d4_run_command: "cloud", d4_browser_theft: "malware", d4_entra_enable: "ident", d4_devicecode_disruption: "ident", d4_cred_incident: "cred", d4_asep: "persist", d4_python: "exec", d4_multistage_cred_disc: "cred", d_mdo_zap: "mail", d_xdr_sqli: "web", d_mdi_dcsync: "cred" };
+  const awOpsCat = t => AW_CAT_OF[t.id] || AW_OPS_CAT[t.id] || "incident";
+  const awGuard = t => AW_GUARD[awOpsCat(t)] || AW_GUARD.incident;
+  const awRecFor = t => AW_REC[awOpsCat(t)] || AW_REC.incident;
+  function awGroup(title, cls, arr, key, extra) {
+    return arr && arr.length ? `<div class="aw-sop-group ${cls}"><div class="aw-sop-h">${title}</div>${arr.map((x, i) => `<label class="aw-sop-i"><input type="checkbox" data-k="${key}-${i}"><span>${esc(x)}</span></label>`).join("")}${extra || ""}</div>` : "";
+  }
+  function awTeamHtml(t) {
+    const a = awAlertCfg(t), run = awSafeUrl(a.runbook) || awSafeUrl(awCfg.runbook), br = s => esc(s).replace(/\n/g, "<br>"), parts = [];
+    if (awCfg.contacts) parts.push(`<div>📞 <b>Escalate to:</b> ${br(awCfg.contacts)}</div>`);
+    if (run) parts.push(`<div>📎 <b>Team runbook:</b> <a href="${esc(run)}" target="_blank" rel="noopener">${esc(run.length > 70 ? run.slice(0, 68) + "…" : run)}</a></div>`);
+    if (a.note) parts.push(`<div>📝 <b>Team note:</b> ${br(a.note)}</div>`);
+    return parts.length ? `<div class="aw-team">${parts.join("")}</div>` : `<div class="aw-team aw-team-empty">⚙ Add your team's contacts, runbook link and notes in <b>Team settings</b> — they will show here.</div>`;
+  }
+  function awFirst5Html(t) {
+    const s = awSop(t), short = { ms: "the alert in the Defender portal › Incidents & alerts", cs: "the detection in Falcon › Endpoint detections", sp: "the alert's index, host and user in Splunk", gen: "the alert in your SIEM/EDR" }[awFamily(t)];
+    return `<div class="aw-f5"><div class="aw-f5-h">⏱ FIRST 5 MINUTES <span>time-box ${awTimebox(t)} min — then decide or escalate</span></div><ol><li><b>Open</b> ${esc(short)} and read the evidence.</li><li><b>Do</b> ${esc(s.look[0] || "Read the alert details")}.</li><li><b>Compare</b> with the 🚩 red flags and the ⚖ verdict guide — two or more hits: raise priority.</li><li><b>Stuck, unsure or missing access?</b> Don't guess: escalate with the 📤 Escalation note.</li></ol></div>`;
+  }
+  function awPrioHtml(t) {
+    const li = (arr, off) => arr.map((x, i) => `<label class="aw-sop-i"><input type="checkbox" data-k="pm-${i + off}"><span>${esc(x)}</span></label>`).join("");
+    return `<details class="aw-dd"><summary class="aw-prio-sum">⚖ Priority check — suggested P${awBaseP(t)}</summary><div class="aw-sop-note">Base priority comes from severity (critical = P1 … low = P4). Tick what applies. This is a suggestion — follow your own SLA matrix.</div><div class="aw-sop-h">⬆ Raise priority if…</div>${li(AW_PM_UP, 0)}<div class="aw-sop-h">⬇ Lower priority if…</div>${li(AW_PM_DN, AW_PM_UP.length)}<div class="aw-prio-out aw-sop-note">P${awBaseP(t)} (base P${awBaseP(t)} from ${esc(t.severity)} severity)</div></details>`;
+  }
+  function awAccessHtml(t) {
+    const rows = [...AW_ACCESS[awFamily(t)], ...(AW_ACCESS_CAT[awOpsCat(t)] || [])];
+    return `<details class="aw-dd"><summary>🔑 Access you need before you start</summary><ul class="aw-ul">${rows.map(x => `<li>${esc(x)}</li>`).join("")}</ul><div class="aw-sop-note">Role names differ by product and tenant — confirm with your admin. If you cannot open a screen, don't guess: escalate and write it under “missing access” in the hand-off note.</div></details>`;
+  }
+  function awGuardHtml(t) {
+    const g = awGuard(t);
+    return `<details class="aw-d aw-guard" open><summary>🛡 Before you contain — capture first, then act</summary>${awGroup("Capture first (tick as you go)", "look", g.cap, "cap")}<div class="aw-sop-h">🚫 Do not</div><ul class="aw-ul">${g.dont.map(x => `<li>${esc(x)}</li>`).join("")}</ul><div class="aw-sop-note"><b>Who approves:</b> ${esc(g.ok)}</div><ul class="aw-ul aw-all">${AW_GUARD_ALL.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
+  }
+  function awCloseHtml(t) { return awGroup("4 · Recover & verify", "mit", awRecFor(t), "rec") + awGroup("5 · Close-out checklist (quality gate)", "dig", AW_CLOSE, "close"); }
+  const AW_COMMS = [
+    ["✉ To the affected user", "Subject: Security notice — we need your help\n\nHi {user},\n\nOur security team detected \"{alert}\" involving {host} at {time} UTC. We are investigating and will keep you updated.\n\nFor now, please do not delete files or restart the device unless we ask, and do not forward this message. If you did not expect this activity, call or message {analyst} directly (not by replying to a suspicious email).\n\nThank you,\n{analyst} — Security Operations"],
+    ["✉ To the manager / system owner (containment approval)", "Subject: Approval needed — containment for \"{alert}\"\n\nSeverity: {severity}. Verdict so far: {verdict}.\nProposed action: {contain}\nBusiness impact: <describe impact / downtime>\nRollback: {rollback}\n\nPlease confirm approval by <time>. If you cannot be reached we will proceed per policy, because the risk of waiting is higher.\n\n{analyst} — Security Operations"],
+    ["✉ Stakeholder status update", "Subject: Status update — {severity} security alert\n\nAlert: {alert}\nStatus: {verdict}\nWhere: {where}\nActions taken: {contain}\nNext step: {next}\nPossible personal/regulated data exposure: {privacy}\nNext update: <time>\n\n{analyst} — Security Operations"],
+  ];
+  function awCommsFill(text, t) {
+    const v = { user: awPhVal(AW_PH.user), host: awPhVal(AW_PH.host), alert: t.aka || t.name, time: awPhVal(["alert_time"]), analyst: awPhVal(["analyst"]), severity: String(t.severity).toUpperCase(), verdict: awPhVal(["verdict"]), contain: awPhVal(["x_contain"]), rollback: awPhVal(["x_rollback"]), where: awPhVal(["w_where"]), next: awPhVal(["x_next_step"]), privacy: awPhVal(["x_privacy"]) };
+    return text.replace(/\{(\w+)\}/g, (m, k) => v[k] || `<${k}>`);
+  }
+  function awCommsHtml(t) {
+    return `<details class="aw-dd"><summary>✉ Message templates — user, manager, stakeholders</summary><div class="aw-sop-note">Filled from your form; anything missing stays as &lt;placeholder&gt;. Review before sending.</div>${AW_COMMS.map((c, i) => `<div class="aw-q aw-cm" data-ci="${i}"><div class="aw-q-h"><span class="aw-q-t">${esc(c[0])}</span><button type="button" class="aw-q-cp" data-copycm="${i}">Copy</button></div><pre>${esc(awCommsFill(c[1], t))}</pre></div>`).join("")}</details>`;
+  }
+  function awRefreshComms() { const t = awCurrentTemplate; if (!t) return; document.querySelectorAll("#aw-sop .aw-cm").forEach(c => { const m = AW_COMMS[+c.dataset.ci]; if (m) c.querySelector("pre").textContent = awCommsFill(m[1], t); }); }
+  function awOpsRefText(t) {
+    const g = awGuard(t), L = a => a.map((x, i) => `  ${i + 1}. ${x}`);
+    return ["", "BEFORE YOU CONTAIN — CAPTURE FIRST", ...L(g.cap), "DO NOT", ...L(g.dont), `WHO APPROVES: ${g.ok}`, ...L(AW_GUARD_ALL), "", "RECOVER & VERIFY", ...L(awRecFor(t)), "", "CLOSE-OUT CHECKLIST", ...L(AW_CLOSE), "", `TIME-BOX: ${awTimebox(t)} min | BASE PRIORITY: P${awBaseP(t)}`];
+  }
+  function awOpsLines(t, data) {
+    const DL = "───────────────────────────────────────────────────────────", H = x => ["", DL, x, DL], g0 = (k, fb) => getAWField(data, k, fb || "[not provided]"), g = awGuard(t);
+    return [...H("BEFORE YOU CONTAIN — EVIDENCE CHECKLIST ([x] = captured)"), ...awChecks("cap", g.cap), `  Where the evidence is stored : ${g0("x_evidence")}`,
+      ...H("CONTAINMENT & ROLLBACK"), `  Actions taken (who / what / UTC) : ${g0("x_contain")}`, `  Approved by                      : ${g0("x_approval")}`, `  Rollback notes                   : ${g0("x_rollback")}`,
+      ...H("RECOVERY & VERIFICATION ([x] = verified)"), ...awChecks("rec", awRecFor(t)), `  How it was verified clean : ${g0("x_recovery")}`,
+      ...H("COMMUNICATIONS"), `  Who was notified : ${g0("x_comms")}`, `  Possible personal / regulated data exposed : ${g0("x_privacy", "[not assessed]")}`,
+      ...H("CLOSE-OUT CHECKLIST ([x] = done)"), ...awChecks("close", AW_CLOSE), `  Tuning note (why it fired / what would stop it) : ${g0("x_tuning", "[n/a]")}`, `  Lessons learned / playbook gap : ${g0("x_lessons", "[n/a]")}`];
+  }
+  function awEscalateReport(t, data) {
+    const E = "═══════════════════════════════════════════════════════════", DL = "───────────────────────────────────────────────────────────", s = awSop(t), g0 = (k, fb) => getAWField(data, k, fb || "[not provided]");
+    const found = t.fields.filter(f => !["verdict", "analyst", "notes"].includes(f) && !f.startsWith("w_") && !f.startsWith("x_") && !f.startsWith("__h_") && data[f]).map(f => `  ${(AW_FIELD_LABELS[f] || f).padEnd(34)} : ${data[f]}`);
+    return [E, "  ESCALATION / HAND-OFF NOTE", E,
+      `Alert          : ${t.name}`, ...(t.aka ? [`Portal title   : ${t.aka}`] : []), `Severity / tool: ${String(t.severity).toUpperCase()} | ${(AW_PLAT_COLORS[t.platform] || {}).label || t.platform}`,
+      `Priority       : ${awPrioText(t)}`, `Alert ID / time: ${g0("alert_id")} | ${g0("alert_time")}`, `From → To      : ${g0("analyst", "SOC analyst")} → ${g0("x_escalate_to")}`,
+      `Time spent     : ${g0("x_time_spent")} min (suggested time-box ${awTimebox(t)} min)`, `Verdict so far : ${g0("verdict", "UNDETERMINED — needs your review")}`,
+      "", DL, "5Ws", DL, ...aw5Lines(data, t),
+      "", DL, "WHAT I CHECKED ([x] = done)", DL, ...awChecks("look", s.look), ...awChecks("dig", s.dig),
+      "", DL, "WHAT I FOUND", DL, ...(found.length ? found : ["  (no indicators entered)"]),
+      "", DL, "OPEN QUESTIONS — what is still unclear", DL, `  ${g0("x_open_questions", "[none stated]")}`,
+      "", DL, "MISSING TELEMETRY / ACCESS", DL, `  ${g0("x_missing", "[none stated]")}`,
+      "", DL, "ACTIONS ALREADY TAKEN", DL, `  Actions    : ${g0("x_contain", "[none]")}`, `  Approved by: ${g0("x_approval", "[n/a]")}`, `  Rollback   : ${g0("x_rollback", "[n/a]")}`,
+      "", DL, "EVIDENCE CAPTURED", DL, `  ${g0("x_evidence")}`,
+      "", DL, "POSSIBLE PERSONAL / REGULATED DATA EXPOSED", DL, `  ${g0("x_privacy", "[not assessed]")}`,
+      "", DL, "RECOMMENDED NEXT STEP", DL, `  ${g0("x_next_step")}`, "", E].join("\n");
+  }
+  function awPrefill() { const e = $("awf_x_escalate_to"); if (e && !e.value && awCfg.contacts) e.value = awCfg.contacts.split("\n")[0].trim(); }
+  function awRerenderKeep() {
+    const t = awCurrentTemplate; if (!t) return;
+    const checked = [...document.querySelectorAll("#aw-sop input[type=checkbox]:checked")].map(c => c.dataset.k), view = awView;
+    renderAWSop(t); checked.forEach(k => { const c = document.querySelector(`#aw-sop input[data-k="${k}"]`); if (c) c.checked = true; });
+    awView = view; awApplyView(); awUpdatePrio();
+  }
+  function awSaveToCase() {
+    const t = awCurrentTemplate; if (!t) return; const data = getAWFormData(), seen = new Set(); let added = 0;
+    if (!activeCase) activeCase = { name: "INC-" + Date.now(), created: Date.now(), status: "Open", iocs: [], notes: "" };
+    document.querySelectorAll("#aw-form input").forEach(i => { const r = awQvLinks(i.value); if (r && !seen.has(r.v)) { seen.add(r.v); if (!activeCase.iocs.find(x => x.value === r.v)) { activeCase.iocs.push({ type: r.kind, value: r.v, added: Date.now(), note: "" }); added++; } } });
+    const now = new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
+    activeCase.notes = (activeCase.notes || "") + `\n\n── ${now} — ${t.aka || t.name}\nVerdict: ${data.verdict || "PENDING"} | Priority: ${awPrioText(t)}\n${aw5Lines(data, t).join("\n")}\n(from Alert Write-up)`;
+    saveCaseToStorage(); renderCaseBody(); updateCaseIndicator();
+    const b = $("aw-case-btn"); if (b) { const o = b.textContent; b.textContent = `✔ Saved to ${activeCase.name} (+${added} IOC${added === 1 ? "" : "s"})`; setTimeout(() => { b.textContent = o; }, 2200); }
+  }
+  function awCfgSaveFromModal() {
+    const g = id => { const e = document.getElementById(id); return e ? e.value.trim() : ""; };
+    awCfg.contacts = g("aw-cfg-contacts"); awCfg.runbook = g("aw-cfg-runbook"); awCfg.tb = {}; awCfg.start = {};
+    ["critical", "high", "medium", "low"].forEach(k => { const v = parseInt(g("aw-cfg-tb-" + k), 10); if (v > 0) awCfg.tb[k] = v; });
+    ["ms", "cs", "sp", "gen"].forEach(k => { const v = g("aw-cfg-st-" + k); if (v) awCfg.start[k] = v; });
+    const t = awCurrentTemplate; if (t) { awCfg.alerts = awCfg.alerts || {}; const r = g("aw-cfg-a-run"), n = g("aw-cfg-a-note"); if (r || n) awCfg.alerts[t.id] = { runbook: r, note: n }; else delete awCfg.alerts[t.id]; }
+    awCfgSave();
+  }
+  function awCfgOpen() {
+    const old = document.getElementById("aw-cfg"); if (old) old.remove();
+    const t = awCurrentTemplate, ac = t ? awAlertCfg(t) : {}, tb = awCfg.tb || {}, st = awCfg.start || {};
+    const m = document.createElement("div"); m.id = "aw-cfg"; m.className = "aw-cfg-ov";
+    m.innerHTML = `<div class="aw-cfg"><div class="aw-cfg-h"><b>⚙ Team settings</b><button type="button" data-cfg="close">✕</button></div><div class="aw-cfg-b">
+      <p class="aw-sop-note">Saved in this browser only. Export the file to share it with your team, and import it on another machine.</p>
+      <label>Escalation contacts (who to call, on-call, by severity)<textarea id="aw-cfg-contacts" rows="3">${esc(awCfg.contacts || "")}</textarea></label>
+      <label>Team runbook / wiki link (shown on every alert)<input id="aw-cfg-runbook" type="text" value="${esc(awCfg.runbook || "")}" placeholder="https://wiki.example.com/soc"></label>
+      <div class="aw-cfg-row">${["critical", "high", "medium", "low"].map(k => `<label>Time-box ${k} (min)<input id="aw-cfg-tb-${k}" type="number" min="1" value="${esc(String(tb[k] || ""))}" placeholder="${AW_TB_DEFAULT[k]}"></label>`).join("")}</div>
+      <div class="aw-sop-h">“Start here” path override (leave blank for the default)</div>
+      ${[["ms", "Microsoft Defender / Entra / Sentinel"], ["cs", "CrowdStrike Falcon"], ["sp", "Splunk"], ["gen", "Generic SIEM / EDR"]].map(([k, n]) => `<label>${n}<textarea id="aw-cfg-st-${k}" rows="2" placeholder="${esc(AW_START[k])}">${esc(st[k] || "")}</textarea></label>`).join("")}
+      ${t ? `<hr><div class="aw-sop-note"><b>For this alert:</b> ${esc(t.name)}</div><label>Runbook link for this alert<input id="aw-cfg-a-run" type="text" value="${esc(ac.runbook || "")}"></label><label>Team note for this alert (paths that differ, thresholds, owners)<textarea id="aw-cfg-a-note" rows="3">${esc(ac.note || "")}</textarea></label>` : `<div class="aw-sop-note">Open an alert first to add a runbook link or note for that alert.</div>`}
+      </div><div class="aw-cfg-f"><button type="button" data-cfg="save">💾 Save</button><button type="button" data-cfg="export">⬇ Export</button><button type="button" data-cfg="import">⬆ Import</button><input type="file" id="aw-cfg-file" accept=".json" hidden><button type="button" data-cfg="reset">Reset all</button></div></div>`;
+    document.body.appendChild(m);
+    m.addEventListener("click", e => {
+      if (e.target === m) { m.remove(); return; }
+      const b = e.target.closest("[data-cfg]"); if (!b) return; const a = b.dataset.cfg;
+      if (a === "close") m.remove();
+      else if (a === "save") { awCfgSaveFromModal(); m.remove(); awRerenderKeep(); }
+      else if (a === "export") { awCfgSaveFromModal(); const url = URL.createObjectURL(new Blob([JSON.stringify(awCfg, null, 2)], { type: "application/json" })); const l = document.createElement("a"); l.href = url; l.download = "hawkeye-team-config.json"; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      else if (a === "import") m.querySelector("#aw-cfg-file").click();
+      else if (a === "reset") { if (confirm("Remove all team settings from this browser?")) { awCfg = {}; awCfgSave(); m.remove(); awRerenderKeep(); } }
+    });
+    m.querySelector("#aw-cfg-file").addEventListener("change", e => {
+      const f = e.target.files[0]; if (!f) return; const r = new FileReader();
+      r.onload = () => { try { const o = JSON.parse(r.result); if (o && typeof o === "object") { awCfg = o; awCfgSave(); m.remove(); awRerenderKeep(); } } catch (x) { alert("That file is not valid team settings JSON."); } };
+      r.readAsText(f);
+    });
+  }
+  function awOpsClick(e) {
+    if (e.target.closest("#aw-teamcfg")) { awCfgOpen(); return true; }
+    const cc = e.target.closest("[data-copycm]");
+    if (cc) { const pre = document.querySelector(`#aw-sop .aw-cm[data-ci="${cc.dataset.copycm}"] pre`); try { navigator.clipboard.writeText(pre ? pre.textContent : "").then(() => { const o = cc.textContent; cc.textContent = "✔ Copied"; setTimeout(() => { cc.textContent = o; }, 1200); }); } catch (x) {} return true; }
+    return false;
+  }
+  function awOpsChange(e) { if (e.target.matches && e.target.matches('input[data-k^="pm-"]')) awUpdatePrio(); }
+  function awRef(t) {
+    const b = AW_REF_ALERT[t.id], c = AW_REF_CAT[AW_CAT_OF[t.id]] || AW_REF_CAT.incident;
+    return { rf: (b || c).rf, os: (b || c).os, vd: (b || c).vd, note: b ? "" : `Guidance is based on the alert category (${AW_CAT_NAME[AW_CAT_OF[t.id]] || "general"}); refine it with this alert's own details.` };
+  }
+  function awKind(v) {
+    v = (v || "").trim();
+    if (/^CVE-\d{4}-\d{4,}$/i.test(v)) return "cve";
+    if (/^([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(v)) return "hash";
+    if (/^https?:\/\//i.test(v)) return "url";
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) return "ip";
+    if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(v)) return "email";
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(v)) return "domain";
+    return "";
+  }
+  function awQvLinks(raw) {
+    let v = (raw || "").trim(); try { v = refangSmart(v); } catch (e) { v = v.replace(/\[\.\]/g, ".").replace(/hxxp/gi, "http"); }
+    const k = awKind(v); if (!k) return null; const e = encodeURIComponent(v);
+    const L = {
+      ip: [["VirusTotal", `https://www.virustotal.com/gui/ip-address/${e}`], ["AbuseIPDB", `https://www.abuseipdb.com/check/${e}`], ["GreyNoise", `https://viz.greynoise.io/ip/${e}`], ["Shodan", `https://www.shodan.io/host/${e}`], ["Spur", `https://spur.us/context/${e}`], ["ThreatFox", `https://threatfox.abuse.ch/browse.php?search=ioc%3A${e}`]],
+      domain: [["VirusTotal", `https://www.virustotal.com/gui/domain/${e}`], ["URLScan", `https://urlscan.io/search/#${e}`], ["WHOIS", `https://lookup.icann.org/en/lookup?name=${e}`], ["crt.sh", `https://crt.sh/?q=${e}`], ["ThreatFox", `https://threatfox.abuse.ch/browse.php?search=ioc%3A${e}`]],
+      url: [["URLScan", `https://urlscan.io/search/#${e}`], ["VirusTotal", `https://www.virustotal.com/gui/search/${e}`], ["URLhaus", `https://urlhaus.abuse.ch/browse.php?search=${e}`]],
+      hash: [["VirusTotal", `https://www.virustotal.com/gui/file/${e}`], ["MalwareBazaar", `https://bazaar.abuse.ch/browse.php?search=${e}`], ["Hybrid Analysis", `https://www.hybrid-analysis.com/search?query=${e}`]],
+      email: [["EmailRep", `https://emailrep.io/${e}`], ["HIBP", `https://haveibeenpwned.com/account/${e}`]],
+      cve: [["NVD", `https://nvd.nist.gov/vuln/detail/${e}`], ["CVE.org", `https://www.cve.org/CVERecord?id=${e}`], ["CISA KEV", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"]],
+    };
+    return { kind: k, v, links: L[k] };
+  }
+  function awQvRow(r) {
+    return `<div class="aw-qv-row"><span class="kc on">${r.kind.toUpperCase()}</span><code>${esc(r.v.length > 48 ? r.v.slice(0, 46) + "…" : r.v)}</code>${r.links.map(([n, u]) => `<a class="aw-qv-a" href="${u}" target="_blank" rel="noopener">${n}</a>`).join("")}<button type="button" class="aw-qv-all" data-pivot="${esc(r.v)}" title="Open all pivots in the Single IOC tab">all pivots ↗</button></div>`;
+  }
+  function awQvRender(val) {
+    const out = $("aw-qv-out"); if (!out) return;
+    if (!val.trim()) { out.innerHTML = ""; return; }
+    const r = awQvLinks(val);
+    out.innerHTML = r ? awQvRow(r) : `<div class="aw-sop-note">Not recognised as an IP, domain, URL, hash, email or CVE.</div>`;
+  }
+  function awQvFromForm() {
+    const out = $("aw-qv-out"); if (!out) return; const seen = new Set(), rows = [];
+    document.querySelectorAll("#aw-form input").forEach(i => { const r = awQvLinks(i.value); if (r && !seen.has(r.v)) { seen.add(r.v); rows.push(r); } });
+    out.innerHTML = rows.length ? rows.slice(0, 8).map(awQvRow).join("") : `<div class="aw-sop-note">No IP/domain/URL/hash/email/CVE found in the form yet — fill the indicator fields, or paste one above.</div>`;
+  }
+  function awSendToSingle(v) {
+    const tab = document.querySelector('[data-tab="single"]'); if (tab) tab.click();
+    const inp = document.querySelector("#searchbox input"); if (!inp) return;
+    inp.value = v; inp.dispatchEvent(new Event("input", { bubbles: true }));
+    const btn = [...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Search"); if (btn) btn.click();
+  }
+  function awRefText(t) {
+    const s = awSop(t), r = awRef(t), L = a => a.map((x, i) => `  ${i + 1}. ${x}`);
+    return [`${t.name}${t.aka ? `\nPortal title: ${t.aka}` : ""}`, `Severity: ${String(t.severity).toUpperCase()} | MITRE: ${t.mitre.join(", ")}`, "", "VERDICT GUIDE", `  FP        : ${r.vd.fp}`, `  TP-Benign : ${r.vd.tpb}`, `  TP        : ${r.vd.tp}`, `  Ladder    : ${AW_LADDER}`, "", "RED FLAGS", ...L(r.rf), "", "WHERE TO LOOK", ...awWhere(t).map((x, i) => `  ${i + 1}. ${x.c} -> ${x.p}`), "", "OSINT TO VALIDATE", ...L(r.os), "", "WHAT TO LOOK AT", ...L(s.look), "", "WHAT TO DIG INTO", ...L(s.dig), "", "HOW TO MITIGATE", ...L(s.mit), ...awQsText(t), ...awOpsRefText(t), ...(s.fp ? ["", `COMMON FALSE POSITIVES: ${s.fp}`] : []), ...(s.esc ? [`ESCALATE IF: ${s.esc}`] : []), ...(t.hunt ? ["", `HUNTING QUERY: ${t.hunt}`] : [])].join("\n");
+  }
+  function awApplyView() {
+    const w = awView === "write";
+    const f = $("aw-form"), b = $("aw-action-bar"), o = $("aw-output");
+    if (f) f.style.display = w ? "" : "none"; if (b) b.style.display = w ? "flex" : "none"; if (!w && o) o.style.display = "none";
+    document.querySelectorAll("#aw-sop [data-view]").forEach(x => x.classList.toggle("on", x.dataset.view === awView));
+    document.querySelectorAll("#aw-sop details.aw-d").forEach(d => { d.open = !w; });
+  }
+  function awWireSop(box) {
+    box.addEventListener("click", e => {
+      const t = awCurrentTemplate; if (!t) return;
+      if (awOpsClick(e)) return;
+      const vb = e.target.closest("[data-view]");
+      if (vb) { awView = vb.dataset.view; awApplyView(); if (awView === "write") { const f = $("aw-form"); if (f && f.scrollIntoView) f.scrollIntoView({ behavior: "smooth", block: "start" }); } return; }
+      const ql = e.target.closest("[data-ql]");
+      if (ql) { awQL = ql.dataset.ql; try { localStorage.setItem("hawkeye-ql", awQL); } catch (x) {} awRenderQs(); return; }
+      const cq = e.target.closest("[data-copyq]");
+      if (cq) { const pre = box.querySelector(`.aw-q[data-qi="${cq.dataset.copyq}"] pre`); try { navigator.clipboard.writeText(pre ? pre.textContent : "").then(() => { const o = cq.textContent; cq.textContent = "✔ Copied"; setTimeout(() => { cq.textContent = o; }, 1200); }); } catch (x) {} return; }
+      const mk = e.target.closest("[data-mark]");
+      if (mk) { const el = $("awf_verdict"); if (el) el.value = mk.dataset.mark; box.querySelectorAll("[data-mark]").forEach(x => x.classList.toggle("on", x === mk)); return; }
+      const pv = e.target.closest("[data-pivot]"); if (pv) { awSendToSingle(pv.dataset.pivot); return; }
+      if (e.target.closest("#aw-qv-form")) { awQvFromForm(); return; }
+      const flash = (el, m) => { const o = el.textContent; el.textContent = m; setTimeout(() => { el.textContent = o; }, 1200); };
+      const cr = e.target.closest("#aw-copyref"); if (cr) { try { navigator.clipboard.writeText(awRefText(t)).then(() => flash(cr, "✔ Copied")); } catch (x) { flash(cr, "Copy failed"); } return; }
+      const ch = e.target.closest("#aw-copyhunt"); if (ch) { try { navigator.clipboard.writeText(t.hunt || "").then(() => flash(ch, "✔ Copied")); } catch (x) { flash(ch, "Copy failed"); } }
+    });
+    box.addEventListener("input", e => { if (e.target.id === "aw-qv") awQvRender(e.target.value); });
+    document.addEventListener("input", e => { if (e.target.closest && e.target.closest("#aw-form")) { awRefreshQ(); awRefreshComms(); } });
+    box.addEventListener("change", awOpsChange);
+  }
+  function awWireLookup(bar) {
+    const inp = bar.querySelector("#soc-lookup"), dd = bar.querySelector("#soc-lookup-dd"); if (!inp || !dd) return;
+    const open = id => {
+      dd.style.display = "none"; inp.value = ""; const tab = document.querySelector('[data-tab="writeup"]'); if (tab) tab.click();
+      const s = $("aw-search"); if (s) s.value = ""; renderAWTemplateList(awCurrentPlat); selectAWTemplate(id);
+      const it = document.querySelector(`.aw-tpl-item[data-id="${id}"]`); if (it && it.scrollIntoView) it.scrollIntoView({ block: "nearest" });
+    };
+    const hits = q => { q = q.trim().toLowerCase(); if (!q) return []; return AW_TEMPLATES.filter(t => (t.name + " " + (t.aka || "") + " " + t.desc + " " + t.mitre.join(" ")).toLowerCase().includes(q)).slice(0, 8); };
+    const draw = () => { const h = hits(inp.value); dd.innerHTML = h.length ? h.map(t => `<div class="soc-dd-i" data-id="${t.id}"><span class="soc-dd-s" data-sev="${t.severity}"></span>${esc(t.aka || t.name)}</div>`).join("") : (inp.value.trim() ? `<div class="soc-dd-n">No matching alert</div>` : ""); dd.style.display = inp.value.trim() ? "block" : "none"; };
+    inp.addEventListener("input", draw);
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") { const h = hits(inp.value); if (h[0]) open(h[0].id); } if (e.key === "Escape") { dd.style.display = "none"; inp.blur(); } });
+    dd.addEventListener("mousedown", e => { const i = e.target.closest(".soc-dd-i"); if (i) { e.preventDefault(); open(i.dataset.id); } });
+    inp.addEventListener("blur", () => setTimeout(() => { dd.style.display = "none"; }, 150));
+    document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "/") { e.preventDefault(); inp.focus(); inp.select(); } });
+  }
   function renderAWSop(t) {
     const ti = $("aw-template-info"); if (!ti || !t) return;
+    awView = "ref";
     let box = $("aw-sop");
-    if (!box) { box = document.createElement("div"); box.id = "aw-sop"; box.className = "aw-sop"; ti.insertAdjacentElement("afterend", box); }
-    const s = awSop(t);
-    const grp = (title, cls, arr, key) => arr && arr.length ? `<div class="aw-sop-group ${cls}"><div class="aw-sop-h">${title}</div>${arr.map((x, i) => `<label class="aw-sop-i"><input type="checkbox" data-k="${key}-${i}"><span>${esc(x)}</span></label>`).join("")}</div>` : "";
-    box.innerHTML = `<div class="aw-sop-title"><span>📘 SOP — follow in order and tick each step (ticks appear in the report)</span>${awSevMeter(t)}</div>${awKillChain(t)}`
-      + grp("1 · What to look at", "look", s.look, "look") + grp("2 · What to dig into", "dig", s.dig, "dig") + grp("3 · How to mitigate", "mit", s.mit, "mit")
-      + (s.fp ? `<div class="aw-sop-note"><b>Common false positives:</b> ${esc(s.fp)}</div>` : "")
-      + (s.esc ? `<div class="aw-sop-note esc"><b>🚨 Escalate if:</b> ${esc(s.esc)}</div>` : "")
-      + `<div class="aw-sop-note"><b>5Ws:</b> fill WHO / WHAT / WHEN / WHERE / WHY / HOW in the form below — they lead the report.</div>`;
+    if (!box) { box = document.createElement("div"); box.id = "aw-sop"; box.className = "aw-sop"; ti.insertAdjacentElement("afterend", box); awWireSop(box); }
+    const s = awSop(t), r = awRef(t);
+    const grp = (title, cls, arr, key) => arr && arr.length ? `<div class="aw-sop-group ${cls}"><div class="aw-sop-h">${title}</div>${arr.map((x, i) => `<label class="aw-sop-i"><input type="checkbox" data-k="${key}-${i}"><span>${esc(x)}</span></label>`).join("")}<div class="aw-qs" data-grp="${key}"></div></div>` : "";
+    const ul = a => `<ul class="aw-ul">${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    const vcard = (cls, ttl, txt, mark) => `<div class="aw-vc ${cls}"><div class="aw-vc-h">${ttl}</div><div class="aw-vc-t">${esc(txt)}</div><button type="button" class="aw-vc-b" data-mark="${mark}">Mark ${ttl.split(" ")[0]}</button></div>`;
+    box.innerHTML = `<div class="aw-sop-title"><span>📖 ALERT REFERENCE</span>${awSevMeter(t)}</div>
+      <div class="aw-viewtog"><button type="button" data-view="ref" class="on">📖 Reference</button><button type="button" data-view="write">📝 Write-up form</button><button type="button" id="aw-copyref">📋 Copy reference</button><button type="button" id="aw-teamcfg">⚙ Team settings</button></div>
+      ${t.aka ? `<div class="aw-sop-note"><b>Portal alert title:</b> ${esc(t.aka)}</div>` : ""}${awKillChain(t)}
+      ${awTeamHtml(t)}${awFirst5Html(t)}${awStartHtml(t)}${awPrioHtml(t)}${awAccessHtml(t)}
+      <div class="aw-vg-title">⚖ Verdict guide — is it FP, TP-Benign or TP?</div>
+      <div class="aw-vg">${vcard("fp", "FP — False Positive", r.vd.fp, "FP (False Positive)")}${vcard("tpb", "TP-Benign — true but authorized", r.vd.tpb, "TP-Benign (true positive, authorized/benign)")}${vcard("tp", "TP — True Positive", r.vd.tp, "TP (True Positive, malicious/unauthorized)")}</div>
+      <div class="aw-ladder">${esc(AW_LADDER)}</div>
+      <details class="aw-d" open><summary>🚩 Red flags — treat as suspicious</summary>${ul(r.rf)}</details>
+      ${awWhereHtml(t)}
+      <details class="aw-d" open><summary>🌐 OSINT to validate</summary>${ul(r.os)}
+        <div class="aw-qv"><div class="aw-qv-bar"><input id="aw-qv" class="aw-input" type="text" placeholder="Paste an IP / domain / URL / hash / email / CVE to validate (defanged is fine)…" autocomplete="off" spellcheck="false"><button type="button" id="aw-qv-form">↻ From form</button></div><div id="aw-qv-out" class="aw-qv-out"></div></div></details>
+      ${awQlBar(t)}${grp("1 · What to look at", "look", s.look, "look")}${grp("2 · What to dig into", "dig", s.dig, "dig")}${awGuardHtml(t)}${grp("3 · How to mitigate", "mit", s.mit, "mit")}${awCloseHtml(t)}${awCommsHtml(t)}
+      ${s.fp ? `<div class="aw-sop-note"><b>Common false positives:</b> ${esc(s.fp)}</div>` : ""}${s.esc ? `<div class="aw-sop-note esc"><b>🚨 Escalate if:</b> ${esc(s.esc)}</div>` : ""}
+      ${t.hunt ? `<div class="aw-hunt"><div class="aw-hunt-h"><span>🔍 Alert-specific query <em class="aw-q-l" data-l="${awHuntLang(t.hunt)}">${{ kql: "KQL", cql: "CQL", spl: "SPL", text: "guidance" }[awHuntLang(t.hunt)]}</em></span><button type="button" id="aw-copyhunt">Copy</button></div><pre>${esc(t.hunt)}</pre>${(awHuntLang(t.hunt) !== "text" && awHuntLang(t.hunt) !== awQNative(t)) ? `<div class="aw-q-fb">Written in ${AW_QLANG[awHuntLang(t.hunt)]}; this alert's tool uses ${AW_QLANG[awQNative(t)]}. The step queries above are in your tool's language.</div>` : ""}</div>` : ""}
+      ${r.note ? `<div class="aw-sop-note">${esc(r.note)}</div>` : ""}
+      <div class="aw-sop-note"><b>Need to write it up?</b> Switch to “Write-up form” — your verdict, ticked steps and the 5Ws go into the report.</div>`;
+    awRenderQs();
   }
 
   function getAWFormData() {
@@ -8974,6 +9858,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
         `  SECURITY ALERT INVESTIGATION REPORT`,
         "═══════════════════════════════════════════════════════════",
         `Alert Name   : ${t.name}`,
+        ...(t.aka ? [`Portal Title  : ${t.aka}`] : []),
         `Platform     : ${pc.label}`,
         `Severity     : ${sev.label}`,
         `Alert ID     : ${getAWField(data, "alert_id")}`,
@@ -8981,6 +9866,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
         `Report Time  : ${now}`,
         `Analyst      : ${analyst}`,
         `Verdict      : ${getAWField(data, "verdict", "PENDING")}`,
+        `Priority     : ${awPrioText(t)}`,
         "",
         "───────────────────────────────────────────────────────────",
         "ALERT DESCRIPTION",
@@ -8995,7 +9881,7 @@ Note: external OSINT may not return results for private IPs.</div>`;
         "───────────────────────────────────────────────────────────",
         "KEY INDICATORS / IOCs",
         "───────────────────────────────────────────────────────────",
-        ...t.fields.filter(f => !["verdict","analyst","notes"].includes(f) && !f.startsWith("w_")).map(f => {
+        ...t.fields.filter(f => !["verdict","analyst","notes"].includes(f) && !f.startsWith("w_") && !f.startsWith("x_") && !f.startsWith("__h_")).map(f => {
           const val = data[f];
           if (!val) return null;
           return `  ${(AW_FIELD_LABELS[f] || f).padEnd(35)} : ${val}`;
@@ -9016,6 +9902,8 @@ Note: external OSINT may not return results for private IPs.</div>`;
         "───────────────────────────────────────────────────────────",
         ...awMitLines(t),
         ...(t.hunt ? ["", "───────────────────────────────────────────────────────────", "HUNTING / INVESTIGATION QUERY", "───────────────────────────────────────────────────────────", "  " + t.hunt] : []),
+        "",
+        ...awOpsLines(t, data),
         "",
         "───────────────────────────────────────────────────────────",
         "ANALYST NOTES",
@@ -9046,6 +9934,8 @@ Note: external OSINT may not return results for private IPs.</div>`;
         `NOTES: ${getAWField(data, "notes", "N/A")}`,
       ].join("\n");
     }
+
+    if (mode === "escalate") return awEscalateReport(t, data);
 
     if (mode === "exec") {
       const sev_desc = { critical: "requires immediate executive attention and incident response activation", high: "requires urgent investigation and containment", medium: "requires timely investigation by the security team", low: "is informational and under routine review" };
@@ -16010,8 +16900,9 @@ tags:
   (() => {
     const main = document.querySelector(".main"); if (!main || document.getElementById("soc-bar")) return;
     const bar = document.createElement("div"); bar.id = "soc-bar"; bar.className = "soc-bar";
-    bar.innerHTML = `<span class="soc-live"><i class="soc-dot"></i>HAWKEYE · SOC CONSOLE</span><span class="soc-item">UTC <b id="soc-utc">--:--:--</b></span><span class="soc-item" id="soc-date"></span><span class="soc-chip ok">● LOCAL PROCESSING</span><span class="soc-chip" id="soc-tab">SINGLE IOC</span><span class="soc-hint">Ctrl+K search · Ctrl+E extract · Ctrl+D defang</span>`;
+    bar.innerHTML = `<span class="soc-live"><i class="soc-dot"></i>HAWKEYE · SOC CONSOLE</span><span class="soc-item">UTC <b id="soc-utc">--:--:--</b></span><span class="soc-item" id="soc-date"></span><span class="soc-chip ok">● LOCAL PROCESSING</span><span class="soc-chip" id="soc-tab">SINGLE IOC</span><span class="soc-lookup"><input id="soc-lookup" type="text" placeholder="🔎 Alert reference — name or portal title (Ctrl+/)" autocomplete="off" spellcheck="false"><div id="soc-lookup-dd" class="soc-dd"></div></span><span class="soc-hint">Ctrl+K IOC · Ctrl+/ alert</span>`;
     main.insertBefore(bar, main.firstChild);
+    awWireLookup(bar);
     const tick = () => { const n = new Date(), p = v => String(v).padStart(2, "0"); document.getElementById("soc-utc").textContent = `${p(n.getUTCHours())}:${p(n.getUTCMinutes())}:${p(n.getUTCSeconds())}`; document.getElementById("soc-date").textContent = n.toISOString().slice(0, 10); };
     tick(); setInterval(tick, 1000);
     document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => { document.getElementById("soc-tab").textContent = b.textContent.replace(/^[^A-Za-z]+/, "").trim().toUpperCase(); }));
@@ -16028,5 +16919,24 @@ tags:
       try { localStorage.setItem("hawkeye-theme", light ? "light" : "dark"); } catch (e) {}
     });
   })();
+
+
+  // ── empty-state messages for card lists (Query Library / Alert Triage) ──
+  (() => {
+    const watch = (id, cardSel, msg) => {
+      const el = document.getElementById(id); if (!el) return;
+      const check = () => {
+        const has = !!el.querySelector(cardSel), m = el.querySelector(".list-empty");
+        if (has && m) m.remove();
+        else if (!has && !m) { const d = document.createElement("div"); d.className = "list-empty"; d.textContent = msg; el.appendChild(d); }
+      };
+      new MutationObserver(check).observe(el, { childList: true, subtree: true });
+    };
+    watch("soc-query-container", ".soc-query-card", "No query for this language + category yet — try KQL or the “All” filter.");
+    watch("triage-ref-content", ".triage-card", "No alerts in this category.");
+  })();
+
+
+  (() => { const b = document.getElementById("aw-case-btn"); if (b) b.addEventListener("click", awSaveToCase); })();
 
 })
